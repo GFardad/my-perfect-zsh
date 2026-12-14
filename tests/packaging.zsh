@@ -158,5 +158,14 @@ assert_contains "$dirty_output" 'local changes' \
 assert_eq "$new_commit" "$(git -C "$upgrade_destination" rev-parse HEAD)" \
   'dirty checkout keeps its commit'
 
+passthrough=$(MY_PERFECT_ZSH_DIR="$upgrade_destination" \
+  MY_PERFECT_ZSH_URL="file://$upgrade_source" \
+  MY_PERFECT_ZSH_VERSION=0.1.1 \
+  "$launcher" --dry-run 2>&1)
+passthrough_rc=$?
+assert_eq '0' "$passthrough_rc" 'leading installer option passes through'
+assert_contains "$passthrough" 'Usage: installer' \
+  'installer receives options without an install word'
+
 print -r -- "packaging: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))
