@@ -201,5 +201,115 @@ LEGACY_FILE=$(<"$LEGACY_DIR/local.d/50-wizard.zsh")
 assert_contains "$LEGACY_FILE" 'typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(os_icon dir)' \
   'wizard heals a comma-joined legacy prompt list'
 
+# Steam 9: Powerlevel10k settings are managed through the local.d seam.
+P10K_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+  "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --apply \
+  --set p10k_mode=nerdfont-v3 \
+  --set p10k_transient_prompt=always \
+  --set p10k_prompt_char_ok='❯' \
+  --set p10k_dir_foreground=31 \
+  --set p10k_dir_max_length=4 \
+  --set 'p10k_time_format=%D{%H:%M}' \
+  2>&1)
+P10K_RC=$?
+assert_eq 0 "$P10K_RC" 'wizard applies Powerlevel10k settings'
+P10K_FILE=$(<"$GENERATED")
+assert_contains "$P10K_FILE" "typeset -g POWERLEVEL9K_MODE='nerdfont-v3'" \
+  'wizard applies the p10k mode'
+assert_contains "$P10K_FILE" "typeset -g POWERLEVEL9K_TRANSIENT_PROMPT='always'" \
+  'wizard applies the transient prompt'
+assert_contains "$P10K_FILE" "typeset -g POWERLEVEL9K_PROMPT_CHAR_OK_VIINS_CONTENT_EXPANSION='❯'" \
+  'wizard applies the prompt character'
+assert_contains "$P10K_FILE" "typeset -g POWERLEVEL9K_DIR_FOREGROUND='31'" \
+  'wizard applies the directory colour'
+assert_contains "$P10K_FILE" 'typeset -g POWERLEVEL9K_DIR_MAX_LENGTH=4' \
+  'wizard applies the directory length'
+assert_contains "$P10K_FILE" "typeset -g POWERLEVEL9K_TIME_FORMAT='%D{%H:%M}'" \
+  'wizard applies the clock format'
+
+for P10K_BAD in 'p10k_transient_prompt=bogus:p10k_transient_prompt' \
+  'p10k_dir_max_length=abc:p10k_dir_max_length' \
+  'p10k_prompt_char_ok=two words:p10k_prompt_char_ok'; do
+  BAD_SET=${P10K_BAD%%:*}
+  BAD_NEEDLE=${P10K_BAD#*:}
+  BAD_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+    "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --apply --set "$BAD_SET" 2>&1)
+  BAD_RC=$?
+  assert_eq 1 "$BAD_RC" "wizard rejects $BAD_SET"
+  assert_contains "$BAD_OUTPUT" "$BAD_NEEDLE" "wizard names the rejected p10k field for $BAD_SET"
+done
+
+# Steam 10: Atuin TOML settings are edited through the atuin binary.
+if command -v atuin >/dev/null 2>&1; then
+  ATUIN_DIR="$TEMP_ROOT/atuin"
+  mkdir -p "$ATUIN_DIR"
+  cp "$ROOT/config/atuin/config.toml" "$ATUIN_DIR/config.toml"
+  chmod 600 "$ATUIN_DIR/config.toml"
+
+  ATUIN_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+    ATUIN_CONFIG_DIR="$ATUIN_DIR" \
+    "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --apply \
+    --set atuin_search_mode=prefix \
+    --set atuin_filter_mode=host \
+    --set atuin_keymap_mode=vim-normal \
+    --set atuin_inline_height=8 \
+    --set atuin_show_preview=true \
+    2>&1)
+  ATUIN_RC=$?
+  assert_eq 0 "$ATUIN_RC" 'wizard applies Atuin settings'
+  assert_eq 'prefix' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get search_mode)" \
+    'wizard writes the Atuin search mode'
+  assert_eq 'host' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get filter_mode)" \
+    'wizard writes the Atuin filter mode'
+  assert_eq 'vim-normal' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get keymap_mode)" \
+    'wizard writes the Atuin keymap mode'
+  assert_eq '8' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get inline_height)" \
+    'wizard writes the Atuin inline height'
+  assert_eq 'true' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get show_preview)" \
+    'wizard writes the Atuin preview flag'
+  assert_eq 'false' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get auto_sync)" \
+    'wizard leaves the Atuin privacy sync policy alone'
+  assert_eq 'true' "$(ATUIN_CONFIG_DIR="$ATUIN_DIR" atuin config get secrets_filter)" \
+    'wizard leaves the Atuin secret filter alone'
+  assert_contains "$(<"$ATUIN_DIR/config.toml")" '^\\s+' \
+    'wizard leaves the Atuin whitespace filter alone'
+  [[ -f "$ATUIN_DIR/config.toml.pre-wizard" ]] &&
+    pass 'wizard backs up the Atuin configuration' ||
+    fail 'wizard backs up the Atuin configuration'
+
+  ATUIN_BEFORE=$(sha256sum <"$ATUIN_DIR/config.toml")
+  ATUIN_PRINT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+    ATUIN_CONFIG_DIR="$ATUIN_DIR" \
+    "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --print \
+    --set atuin_filter_mode=global 2>&1)
+  ATUIN_PRINT_RC=$?
+  assert_eq 0 "$ATUIN_PRINT_RC" 'wizard previews Atuin changes'
+  assert_eq "$ATUIN_BEFORE" "$(sha256sum <"$ATUIN_DIR/config.toml")" \
+    'wizard Atuin preview writes nothing'
+
+  ATUIN_BAD=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+    ATUIN_CONFIG_DIR="$ATUIN_DIR" \
+    "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --apply \
+    --set atuin_search_mode=bogus 2>&1)
+  ATUIN_BAD_RC=$?
+  assert_eq 1 "$ATUIN_BAD_RC" 'wizard rejects an invalid Atuin value'
+  assert_contains "$ATUIN_BAD" 'atuin rejected' 'wizard reports the Atuin rejection'
+  assert_eq "$ATUIN_BEFORE" "$(sha256sum <"$ATUIN_DIR/config.toml")" \
+    'wizard rejects an invalid Atuin value without changes'
+else
+  pass 'Atuin wizard tests skipped (atuin not installed)'
+fi
+
+# Steam 11: --show and the TUI name the p10k and Atuin sections.
+SHOW_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+  "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --show 2>&1)
+assert_contains "$SHOW_OUTPUT" 'p10k_mode' 'wizard show includes the p10k section'
+assert_contains "$SHOW_OUTPUT" 'atuin_search_mode' 'wizard show includes the Atuin section'
+TUI_HEAD=$(printf 'q\n' | HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
+  "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --tui 2>&1)
+assert_contains "$TUI_HEAD" 'Zsh policy' 'wizard TUI offers the Zsh section'
+assert_contains "$TUI_HEAD" 'Powerlevel10k' 'wizard TUI offers the p10k section'
+assert_contains "$TUI_HEAD" 'Atuin' 'wizard TUI offers the Atuin section'
+
 print -r -- "wizard: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

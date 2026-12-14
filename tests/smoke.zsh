@@ -8,12 +8,12 @@ typeset -g PASSED=0
 typeset -g FAILED=0
 
 pass() {
-  (( PASSED++ ))
+  ((PASSED++))
   print -r -- "ok - $1"
 }
 
 fail() {
-  (( FAILED++ ))
+  ((FAILED++))
   print -u2 -- "not ok - $1"
 }
 
@@ -57,10 +57,10 @@ typeset -g HAVE_ATUIN=0
 typeset -g HAVE_FZF=0
 typeset -g HAVE_ZOXIDE=0
 typeset -g HAVE_BUN=0
-(( $+commands[atuin] )) && HAVE_ATUIN=1
-(( $+commands[fzf] )) && HAVE_FZF=1
-(( $+commands[zoxide] )) && HAVE_ZOXIDE=1
-(( $+commands[bun] )) && HAVE_BUN=1
+(($+commands[atuin])) && HAVE_ATUIN=1
+(($+commands[fzf])) && HAVE_FZF=1
+(($+commands[zoxide])) && HAVE_ZOXIDE=1
+(($+commands[bun])) && HAVE_BUN=1
 
 export ATUIN_HOME="$TEMP_ROOT/atuin-home"
 export ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin"
@@ -76,7 +76,7 @@ mkdir -p \
   "$TEMP_ROOT/state" \
   "$TEMP_ROOT/shims" \
   "$TEMP_ROOT/config/my-perfect-zsh"
-cat > "$TEMP_ROOT/config/my-perfect-zsh/local.zsh" <<'EOF'
+cat >"$TEMP_ROOT/config/my-perfect-zsh/local.zsh" <<'EOF'
 typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(dir)
 typeset -g POWERLEVEL9K_MPZ_LOCAL_PROMPT_MARKER=preserved
 EOF
@@ -86,7 +86,7 @@ ln -s "$ROOT/.zshenv" "$TEMP_ROOT/zdot/.zshenv"
 # Instrument commands that must never run during startup. The shims are
 # discoverable so optional integrations initialize, but they log any call.
 for command_name in fetch fastfetch bun thefuck python python3 fzf curl wget; do
-  cat > "$TEMP_ROOT/shims/$command_name" <<'EOF'
+  cat >"$TEMP_ROOT/shims/$command_name" <<'EOF'
 #!/bin/sh
 printf '%s\n' "${0##*/}" >> "$MPZ_TEST_LOG"
 exit 127
@@ -96,23 +96,23 @@ done
 
 run_test_shell() {
   HOME="$TEMP_ROOT/home" \
-  XDG_CONFIG_HOME="$TEMP_ROOT/config" \
-  XDG_CACHE_HOME="$TEMP_ROOT/cache" \
-  XDG_STATE_HOME="$TEMP_ROOT/state" \
-  XDG_DATA_HOME="$TEMP_ROOT/data" \
-  ATUIN_HOME="$TEMP_ROOT/atuin-home" \
-  ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
-  ZDOTDIR="$TEMP_ROOT/zdot" \
-  PATH="$TEMP_ROOT/shims:$PATH" \
-  MPZ_TEST_LOG="$TEMP_ROOT/startup.log" \
-  command /usr/bin/zsh -lic "$1"
+    XDG_CONFIG_HOME="$TEMP_ROOT/config" \
+    XDG_CACHE_HOME="$TEMP_ROOT/cache" \
+    XDG_STATE_HOME="$TEMP_ROOT/state" \
+    XDG_DATA_HOME="$TEMP_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$TEMP_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/startup.log" \
+    command /usr/bin/zsh -lic "$1"
 }
 
-run_test_shell 'exit' > "$TEMP_ROOT/startup.out" 2> "$TEMP_ROOT/startup.err"
+run_test_shell 'exit' >"$TEMP_ROOT/startup.out" 2>"$TEMP_ROOT/startup.err"
 STARTUP_RC=$?
 assert_eq 0 "$STARTUP_RC" 'isolated startup exits successfully'
-assert_eq 0 "$(wc -c < "$TEMP_ROOT/startup.out")" 'startup emits no stdout'
-assert_eq 0 "$(wc -c < "$TEMP_ROOT/startup.err")" 'startup emits no stderr'
+assert_eq 0 "$(wc -c <"$TEMP_ROOT/startup.out")" 'startup emits no stdout'
+assert_eq 0 "$(wc -c <"$TEMP_ROOT/startup.err")" 'startup emits no stderr'
 assert_eq 700 "$(stat -c '%a' "$TEMP_ROOT/config/my-perfect-zsh")" \
   'machine-local configuration directory has mode 700'
 assert_eq 600 "$(stat -c '%a' "$TEMP_ROOT/cache/fast-syntax-highlighting/secondary_theme.zsh")" \
@@ -123,7 +123,7 @@ else
   pass 'startup does not run fetch, fastfetch, Bun, Python, fzf, thefuck, curl, or wget'
 fi
 
-cat > "$TEMP_ROOT/probe.zsh" <<'EOF'
+cat >"$TEMP_ROOT/probe.zsh" <<'EOF'
 for keymap in emacs viins vicmd; do
   for entry in 'ctrl_r|^R' 'ctrl_t|^T' 'alt_c|\ec' 'tab|^I' 'up|^[[A' 'down|^[[B' 'question|\?' 'slash|/'; do
     key_name=${entry%%|*}
@@ -150,7 +150,7 @@ print -r -- "setting|disable_gitstatus|${POWERLEVEL9K_DISABLE_GITSTATUS-unset}"
 print -r -- "local|prompt_marker|${POWERLEVEL9K_MPZ_LOCAL_PROMPT_MARKER-unset}"
 print -r -- "local|left_prompt|${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[*]}"
 EOF
-run_test_shell "source '$TEMP_ROOT/probe.zsh'" > "$TEMP_ROOT/probe.out" 2> "$TEMP_ROOT/probe.err"
+run_test_shell "source '$TEMP_ROOT/probe.zsh'" >"$TEMP_ROOT/probe.out" 2>"$TEMP_ROOT/probe.err"
 PROBE=$(<"$TEMP_ROOT/probe.out")
 
 typeset -a EXPECTED_BINDINGS
@@ -166,13 +166,13 @@ EXPECTED_BINDINGS=(
   'binding|vicmd|question|vi-history-search-forward'
   'binding|vicmd|slash|vi-history-search-backward'
 )
-if (( HAVE_ATUIN )); then
+if ((HAVE_ATUIN)); then
   EXPECTED_BINDINGS+=(
     'binding|emacs|ctrl_r|atuin-search'
     'binding|viins|ctrl_r|atuin-search-viins'
     'binding|vicmd|ctrl_r|atuin-search'
   )
-elif (( HAVE_FZF )); then
+elif ((HAVE_FZF)); then
   EXPECTED_BINDINGS+=(
     'binding|emacs|ctrl_r|fzf-history-widget'
     'binding|viins|ctrl_r|fzf-history-widget'
@@ -185,7 +185,7 @@ else
     'binding|vicmd|ctrl_r|undefined-key'
   )
 fi
-if (( HAVE_FZF )); then
+if ((HAVE_FZF)); then
   EXPECTED_BINDINGS+=(
     'binding|emacs|ctrl_t|fzf-file-widget'
     'binding|viins|ctrl_t|fzf-file-widget'
@@ -204,7 +204,7 @@ else
     'binding|vicmd|alt_c|undefined-key'
   )
 fi
-if (( HAVE_FZF )); then
+if ((HAVE_FZF)); then
   EXPECTED_BINDINGS+=(
     'binding|emacs|tab|fzf-tab-complete'
     'binding|viins|tab|fzf-tab-complete'
@@ -220,24 +220,24 @@ fi
 for expected_line in "${EXPECTED_BINDINGS[@]}"; do
   assert_contains "$PROBE" "$expected_line" "binding ownership: $expected_line"
 done
-if (( HAVE_ATUIN )); then
+if ((HAVE_ATUIN)); then
   assert_contains "$PROBE" 'function|atuin|1' 'Atuin state exists in the parent shell'
 else
   assert_contains "$PROBE" 'function|atuin|0' 'Atuin state is absent without Atuin'
 fi
-if (( HAVE_ZOXIDE )); then
+if ((HAVE_ZOXIDE)); then
   assert_contains "$PROBE" 'function|zoxide|1' 'zoxide state exists in the parent shell'
 else
   assert_contains "$PROBE" 'function|zoxide|0' 'zoxide state is absent without zoxide'
 fi
 assert_contains "$PROBE" 'function|lazy_fuck|1' 'lazy fuck wrapper exists in the parent shell'
 assert_contains "$PROBE" 'function|lazy_extract|1' 'lazy extract wrapper exists in the parent shell'
-if (( HAVE_BUN )); then
+if ((HAVE_BUN)); then
   assert_contains "$PROBE" 'function|bun|1' 'deferred Bun completion exists in the parent shell'
 else
   assert_contains "$PROBE" 'function|bun|0' 'deferred Bun completion is absent without Bun'
 fi
-if (( HAVE_FZF )); then
+if ((HAVE_FZF)); then
   assert_contains "$PROBE" 'function|fzf_history|1' 'fzf history fallback function is available'
 else
   assert_contains "$PROBE" 'function|fzf_history|0' 'fzf history fallback is absent without fzf'
@@ -260,7 +260,7 @@ assert_not_contains "$PROBE" 'atuin-ai' 'Atuin AI is not bound'
 
 # Atuin's absence activates the fzf history fallback.
 mkdir -p "$TEMP_ROOT/no-atuin"
-cat > "$TEMP_ROOT/no-atuin/atuin" <<'EOF'
+cat >"$TEMP_ROOT/no-atuin/atuin" <<'EOF'
 #!/bin/sh
 exit 127
 EOF
@@ -276,7 +276,7 @@ FALLBACK=$(HOME="$TEMP_ROOT/home" \
   PATH="$TEMP_ROOT/no-atuin:$TEMP_ROOT/shims:$PATH" \
   MPZ_TEST_LOG="$TEMP_ROOT/fallback.log" \
   /usr/bin/zsh -lic 'bindkey -M emacs "^R"' 2>/dev/null)
-if (( HAVE_FZF )); then
+if ((HAVE_FZF)); then
   assert_contains "$FALLBACK" 'fzf-history-widget' 'Ctrl-R falls back to fzf history without Atuin'
 else
   assert_contains "$FALLBACK" 'undefined-key' 'Ctrl-R is unbound without Atuin or fzf'
@@ -290,15 +290,15 @@ for command_name in awk sed grep mkdir chmod cp rm date sort tail head uname git
   ln -s "$source_path" "$TEMP_ROOT/essential-path/$command_name"
 done
 HOME="$TEMP_ROOT/home" \
-XDG_CONFIG_HOME="$TEMP_ROOT/config" \
-XDG_CACHE_HOME="$TEMP_ROOT/cache" \
-XDG_STATE_HOME="$TEMP_ROOT/state" \
-ZDOTDIR="$TEMP_ROOT/zdot" \
-PATH="$TEMP_ROOT/essential-path" \
-/usr/bin/zsh -lic 'exit' > "$TEMP_ROOT/minimal.out" 2> "$TEMP_ROOT/minimal.err"
+  XDG_CONFIG_HOME="$TEMP_ROOT/config" \
+  XDG_CACHE_HOME="$TEMP_ROOT/cache" \
+  XDG_STATE_HOME="$TEMP_ROOT/state" \
+  ZDOTDIR="$TEMP_ROOT/zdot" \
+  PATH="$TEMP_ROOT/essential-path" \
+  /usr/bin/zsh -lic 'exit' >"$TEMP_ROOT/minimal.out" 2>"$TEMP_ROOT/minimal.err"
 MINIMAL_RC=$?
 assert_eq 0 "$MINIMAL_RC" 'startup succeeds without optional integrations'
-assert_eq 0 "$(wc -c < "$TEMP_ROOT/minimal.err")" 'missing optional integrations emit no stderr'
+assert_eq 0 "$(wc -c <"$TEMP_ROOT/minimal.err")" 'missing optional integrations emit no stderr'
 MINIMAL_BINDINGS=$(HOME="$TEMP_ROOT/home" \
   XDG_CONFIG_HOME="$TEMP_ROOT/config" \
   XDG_CACHE_HOME="$TEMP_ROOT/cache" \
@@ -322,7 +322,7 @@ assert_contains "$MINIMAL_BINDINGS" \
 
 # Thefuck keeps its wrapper after a transient failure, then replaces it in the
 # parent shell when initialization succeeds.
-cat > "$TEMP_ROOT/shims/thefuck" <<'EOF'
+cat >"$TEMP_ROOT/shims/thefuck" <<'EOF'
 #!/bin/sh
 if [ "${1-}" = '--shell' ] && [ -f "${MPZ_THEFUCK_READY-}" ]; then
   printf '%s\n' 'fuck() { print -r -- THEFUCK_DEFERRED_OK; }'
@@ -354,7 +354,7 @@ assert_contains "$THEFUCK_RESULT" 'THEFUCK_DEFERRED_OK' \
 assert_contains "$THEFUCK_RESULT" 'second=0' 'thefuck retry succeeds'
 
 # Bun completion also remains retryable after a transient initializer failure.
-cat > "$TEMP_ROOT/shims/bun" <<'EOF'
+cat >"$TEMP_ROOT/shims/bun" <<'EOF'
 #!/bin/sh
 if [ "${1-}" = 'completions' ] && [ -f "${MPZ_BUN_READY-}" ]; then
   printf '%s\n' '_bun() { print -r -- BUN_DEFERRED_OK; }' 'compdef _bun bun'
@@ -389,7 +389,7 @@ assert_contains "$BUN_RESULT" 'registered=_bun' 'Bun completion registers after 
 
 # Extract initializes in the parent shell and extracts a real archive.
 mkdir -p "$TEMP_ROOT/archive-source"
-print -r -- payload > "$TEMP_ROOT/archive-source/payload"
+print -r -- payload >"$TEMP_ROOT/archive-source/payload"
 tar -czf "$TEMP_ROOT/archive.tar.gz" -C "$TEMP_ROOT/archive-source" payload
 EXTRACT_RESULT=$(HOME="$TEMP_ROOT/home" \
   XDG_CONFIG_HOME="$TEMP_ROOT/config" \
@@ -408,34 +408,34 @@ fi
 
 # PTY-backed tests verify that leading-space commands are absent from both
 # Zsh and Atuin history and that the reserved keys work under ZLE.
-if (( HAVE_ATUIN )); then
+if ((HAVE_ATUIN)); then
   assert_eq false "$(ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" atuin config get auto_sync)" \
-  'Atuin automatic sync is disabled by default'
-assert_eq false "$(ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" atuin config get update_check)" \
-  'Atuin update checks are disabled by default'
-assert_eq true "$(ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" atuin config get secrets_filter)" \
-  'Atuin secret filtering is enabled by default'
-assert_eq 'history_filter = ["^\\s+"]' \
-  "$(grep -E '^[[:space:]]*history_filter[[:space:]]*=' "$TEMP_ROOT/config/atuin/config.toml")" \
-  'Atuin default uses the exact anchored whitespace filter'
-ATUIN_PRIVACY_HOME="$TEMP_ROOT/atuin-privacy-home"
-mkdir -p "$ATUIN_PRIVACY_HOME"
-ATUIN_TAB_ID=$(HOME="$ATUIN_PRIVACY_HOME" \
-  ATUIN_HOME="$ATUIN_PRIVACY_HOME/.atuin" \
-  XDG_DATA_HOME="$ATUIN_PRIVACY_HOME/data" \
-  ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
-  atuin history start --hook -- $'\techo MPZ_ATUIN_TAB_SECRET' 2>/dev/null)
-assert_eq '' "$ATUIN_TAB_ID" 'Atuin excludes tab-prefixed commands'
-ATUIN_VISIBLE_ID=$(HOME="$ATUIN_PRIVACY_HOME" \
-  ATUIN_HOME="$ATUIN_PRIVACY_HOME/.atuin" \
-  XDG_DATA_HOME="$ATUIN_PRIVACY_HOME/data" \
-  ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
-  atuin history start --hook -- 'echo MPZ_ATUIN_VISIBLE' 2>/dev/null)
-if [[ -n "$ATUIN_VISIBLE_ID" ]]; then
-  pass 'Atuin accepts an ordinary command'
-else
-  fail 'Atuin accepts an ordinary command'
-fi
+    'Atuin automatic sync is disabled by default'
+  assert_eq false "$(ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" atuin config get update_check)" \
+    'Atuin update checks are disabled by default'
+  assert_eq true "$(ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" atuin config get secrets_filter)" \
+    'Atuin secret filtering is enabled by default'
+  assert_eq 'history_filter = ["^\\s+"]' \
+    "$(grep -E '^[[:space:]]*history_filter[[:space:]]*=' "$TEMP_ROOT/config/atuin/config.toml")" \
+    'Atuin default uses the exact anchored whitespace filter'
+  ATUIN_PRIVACY_HOME="$TEMP_ROOT/atuin-privacy-home"
+  mkdir -p "$ATUIN_PRIVACY_HOME"
+  ATUIN_TAB_ID=$(HOME="$ATUIN_PRIVACY_HOME" \
+    ATUIN_HOME="$ATUIN_PRIVACY_HOME/.atuin" \
+    XDG_DATA_HOME="$ATUIN_PRIVACY_HOME/data" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    atuin history start --hook -- $'\techo MPZ_ATUIN_TAB_SECRET' 2>/dev/null)
+  assert_eq '' "$ATUIN_TAB_ID" 'Atuin excludes tab-prefixed commands'
+  ATUIN_VISIBLE_ID=$(HOME="$ATUIN_PRIVACY_HOME" \
+    ATUIN_HOME="$ATUIN_PRIVACY_HOME/.atuin" \
+    XDG_DATA_HOME="$ATUIN_PRIVACY_HOME/data" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    atuin history start --hook -- 'echo MPZ_ATUIN_VISIBLE' 2>/dev/null)
+  if [[ -n "$ATUIN_VISIBLE_ID" ]]; then
+    pass 'Atuin accepts an ordinary command'
+  else
+    fail 'Atuin accepts an ordinary command'
+  fi
 fi
 
 HISTORY_HOOK_RESULT=$(HOME="$TEMP_ROOT/home" \
@@ -462,19 +462,19 @@ LOCAL_OVERRIDE_CONFIG="$TEMP_ROOT/override-config"
 mkdir -p "$LOCAL_OVERRIDE_CONFIG/my-perfect-zsh/local.d"
 run_override_shell() {
   HOME="$TEMP_ROOT/home" \
-  XDG_CONFIG_HOME="$LOCAL_OVERRIDE_CONFIG" \
-  XDG_CACHE_HOME="$TEMP_ROOT/cache" \
-  XDG_STATE_HOME="$TEMP_ROOT/state" \
-  XDG_DATA_HOME="$TEMP_ROOT/data" \
-  ATUIN_HOME="$TEMP_ROOT/atuin-home" \
-  ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
-  ZDOTDIR="$TEMP_ROOT/zdot" \
-  command /usr/bin/zsh -lic "$1"
+    XDG_CONFIG_HOME="$LOCAL_OVERRIDE_CONFIG" \
+    XDG_CACHE_HOME="$TEMP_ROOT/cache" \
+    XDG_STATE_HOME="$TEMP_ROOT/state" \
+    XDG_DATA_HOME="$TEMP_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$TEMP_ROOT/zdot" \
+    command /usr/bin/zsh -lic "$1"
 }
 CORE_HISTORY=$(run_override_shell 'print -r -- "$HISTSIZE|$SAVEHIST|${ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE-unset}"' 2>/dev/null)
 assert_eq '50000|50000|fg=8' "$CORE_HISTORY" \
   'core history and autosuggestion defaults apply without local overrides'
-cat > "$LOCAL_OVERRIDE_CONFIG/my-perfect-zsh/local.d/60-override.zsh" <<'EOF'
+cat >"$LOCAL_OVERRIDE_CONFIG/my-perfect-zsh/local.d/60-override.zsh" <<'EOF'
 typeset -g HISTSIZE=4321
 typeset -g ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=110,bold'
 EOF
@@ -504,7 +504,7 @@ for runtime_file in \
     fail "syntax: ${runtime_file:t}"
   fi
 done
-if "$ROOT/scripts/install" --check > "$TEMP_ROOT/install-check.out" 2>&1; then
+if "$ROOT/scripts/install" --check >"$TEMP_ROOT/install-check.out" 2>&1; then
   pass 'vendored dependencies match deps.lock'
 else
   fail 'vendored dependencies match deps.lock'
@@ -535,9 +535,15 @@ else
   fail 'wizard preview writes nothing'
 fi
 
-assert_eq 2 "$("$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --set bogus=1 --apply >/dev/null 2>&1; print $?)" \
+assert_eq 2 "$(
+  "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --set bogus=1 --apply >/dev/null 2>&1
+  print $?
+)" \
   'wizard rejects an unknown setting'
-assert_eq 1 "$(HOME="$TEMP_ROOT/home" "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --apply --set history_size=nope >/dev/null 2>&1; print $?)" \
+assert_eq 1 "$(
+  HOME="$TEMP_ROOT/home" "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --apply --set history_size=nope >/dev/null 2>&1
+  print $?
+)" \
   'wizard rejects an invalid value'
 
 WIZARD_APPLY=$(HOME="$TEMP_ROOT/home" \
@@ -550,7 +556,7 @@ assert_contains "$(<"$WIZARD_CONFIG/local.d/50-wizard.zsh")" \
   'typeset -g POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=(status time)' \
   'wizard file carries the chosen value'
 
-WIZARD_TUI=$(printf '3\n\nstatus,time\na\ny\nq\n' | \
+WIZARD_TUI=$(printf '1\n3\n\nstatus,time\na\ny\nb\nq\n' |
   HOME="$TEMP_ROOT/home" "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --tui 2>&1)
 assert_eq 0 "$?" 'wizard interactive session succeeds'
 assert_contains "$WIZARD_TUI" 'write ' 'wizard interactive session confirms before writing'
@@ -568,12 +574,12 @@ assert_contains "$WIZARD_HELP" 'how many commands Zsh keeps in memory' \
   'wizard help describes each managed setting'
 
 # Declining the confirmation writes nothing, including the first apply.
-WIZARD_CANCEL=$(printf '1\n\n777\na\n\nq\n' | \
+WIZARD_CANCEL=$(printf '1\n1\n\n777\na\n\nb\nq\n' |
   HOME="$TEMP_ROOT/home" "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --tui 2>&1)
 assert_contains "$WIZARD_CANCEL" 'wizard: cancelled; nothing was written' \
   'wizard interactive session cancels a declined confirmation'
 WIZARD_CANCEL_CONFIG="$TEMP_ROOT/wizard-cancel-config"
-WIZARD_CANCEL_OUT=$(printf '1\n\n777\na\n\nq\n' | \
+WIZARD_CANCEL_OUT=$(printf '1\n1\n\n777\na\n\nb\nq\n' |
   HOME="$TEMP_ROOT/home" "$ROOT/scripts/wizard" --config "$WIZARD_CANCEL_CONFIG" --tui 2>&1)
 assert_eq 0 "$?" 'wizard declined confirmation succeeds'
 if [[ -e "$WIZARD_CANCEL_CONFIG/local.d/50-wizard.zsh" ]]; then
@@ -586,4 +592,4 @@ CORE_AFTER=$(sha256sum "${CORE_FILES[@]}" 2>/dev/null | sha256sum | cut -d' ' -f
 assert_eq "$CORE_BEFORE" "$CORE_AFTER" 'wizard does not modify published runtime files'
 
 print -r -- "smoke: ${PASSED} passed, ${FAILED} failed"
-(( FAILED == 0 ))
+((FAILED == 0))

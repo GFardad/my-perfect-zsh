@@ -215,31 +215,43 @@ See `config/local.zsh.example` for the interface.
 ./scripts/wizard --set history_file="$HOME/.zsh_history" --set history_save=50000
 ./scripts/wizard --set word_motion=off --set clipboard=on
 ./scripts/wizard --set 'copy_keys=\eC,^[[1;5C' --apply
+./scripts/wizard --set p10k_transient_prompt=always --apply
+./scripts/wizard --set atuin_search_mode=prefix --set atuin_keymap_mode=vim-normal
 ./scripts/wizard --tui                                    # interactive menu
 ```
 
-It manages the history parameters (`HISTSIZE`, `HISTFILE`, `SAVEHIST`), the
-two prompt element lists, the autosuggestion colour, and the word-motion and
-clipboard knobs (`MPZ_WORD_MOTION`, `MPZ_CLIPBOARD`, `MPZ_COPY_KEYS`,
-`MPZ_PASTE_KEYS`, `MPZ_CLIPBOARD_WL_COPY`, `MPZ_CLIPBOARD_WL_PASTE`,
-`MPZ_CLIPBOARD_XCLIP`, `MPZ_CLIPBOARD_TTY`). It does not manage the shell
-options, the keymap, Powerlevel10k's style beyond the two element lists, or
-Atuin's TOML configuration; those stay with `modules/options.zsh`,
-`modules/keys.zsh`, `config/p10k.zsh`, and `scripts/install`.
+It manages three groups. The Zsh group covers the history parameters
+(`HISTSIZE`, `HISTFILE`, `SAVEHIST`), the prompt element lists, the
+autosuggestion colour, and the word-motion and clipboard knobs
+(`MPZ_WORD_MOTION`, `MPZ_CLIPBOARD`, `MPZ_COPY_KEYS`, `MPZ_PASTE_KEYS`,
+`MPZ_CLIPBOARD_WL_COPY`, `MPZ_CLIPBOARD_WL_PASTE`, `MPZ_CLIPBOARD_XCLIP`,
+`MPZ_CLIPBOARD_TTY`). The Powerlevel10k group covers the icon set, instant and
+transient prompts, prompt characters, segment colours, directory shortening,
+the context template, and the clock format. The Atuin group covers
+`search_mode`, `filter_mode`, `keymap_mode`, `inline_height`, `show_preview`,
+`exit_mode`, `sync_address`, and `dialect`. Shell options and the final keymap
+remain owned by `modules/options.zsh` and `modules/keys.zsh`.
 
-It writes only `<config dir>/local.d/50-wizard.zsh` (mode `600`). Preview is the
-default, so a change is always shown before it is applied, and the preview is a
-byte-exact unified diff of the file `--apply` will write. Every value is
+It writes `<config dir>/local.d/50-wizard.zsh` (mode `600`), and only when Atuin
+settings change it also writes `$ATUIN_CONFIG_DIR/config.toml` (or the XDG
+default) through the `atuin` binary, keeping a `config.toml.pre-wizard`
+backup. Atuin's installer-owned privacy keys (`auto_sync`, `update_check`,
+`secrets_filter`, `history_filter`) are never touched. Preview is the default,
+so a change is always shown before it is applied, and the preview is a
+byte-exact unified diff of the files `--apply` will write. Every value is
 validated first, and the candidate is loaded in an isolated Zsh and started in
-an isolated HOME/XDG tree before it replaces the active file; the existing file
-is backed up first. The generated file is deterministic, so applying the same
-settings twice is a no-op. Nothing in the wizard runs at startup.
+an isolated HOME/XDG tree before it replaces the active file; an Atuin candidate
+is staged in its own directory and checked with `atuin config set`,
+`atuin config check`, and `atuin config get`. The generated Zsh file is
+deterministic, so applying the same settings twice is a no-op. Nothing in the
+wizard runs at startup.
 
-The interactive menu shows a one-line description for every setting, moves with
-the arrow keys or `j`/`k`, edits with `Enter` (the prompt is pre-filled with the
-current value), clears a setting with `x`, previews with `p`, and asks for
-confirmation before writing. Colour is used only when stdout is a terminal, so
-piped and scripted output stays plain text.
+The interactive menu opens with three sections (`1` Zsh, `2` Powerlevel10k,
+`3` Atuin). Each section shows a one-line description for every setting, moves
+with the arrow keys or `j`/`k`, edits with `Enter` (the prompt is pre-filled
+with the current value), clears a Zsh setting with `x`, previews with `p`,
+applies with `a`, and returns to the section menu with `b`. Colour is used only
+when stdout is a terminal, so piped and scripted output stays plain text.
 
 ## Privacy and security
 
