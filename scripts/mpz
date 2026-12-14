@@ -87,7 +87,7 @@ Commands:
   check            verify vendor commits and tested tool versions
   plan             show the read-only recommended setup plan
   uninstall        restore the startup files this repository replaced
-  tui              machine-local wizard (history size, prompt, suggestion colour)
+  tui              machine-local wizard (history, prompt, word motion, clipboard)
   snapshot         capture current state as a restore point
   restore list     list restore points
   restore show ID  show what a restore point would change

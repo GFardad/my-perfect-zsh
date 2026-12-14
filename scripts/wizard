@@ -21,9 +21,13 @@ MANAGED_NAME='50-wizard.zsh'
 
 # Managed settings, in the order they appear in the generated file.
 FIELD_KEYS=('history_size' 'autosuggest_highlight' \
-  'prompt_left_elements' 'prompt_right_elements')
+  'prompt_left_elements' 'prompt_right_elements' \
+  'history_file' 'history_save' 'word_motion' 'clipboard' \
+  'copy_keys' 'paste_keys' \
+  'clipboard_wl_copy' 'clipboard_wl_paste' 'clipboard_xclip' 'clipboard_tty')
 HISTORY_SIZE_MAX=1000000
 PROMPT_ELEMENT_MAX=16
+KEY_SEQUENCE_MAX=16
 
 CONFIG_DIR=''
 LOCAL_DIR=''
@@ -73,9 +77,10 @@ EOF
   done
   cat <<'EOF'
 
-Every setting also accepts an empty value, which clears it and restores the core
-default. history_size accepts a positive integer up to 1000000, and the prompt
-element lists accept comma-separated Powerlevel10k element names.
+--unset clears a setting and restores the core default. history_size accepts a
+positive integer up to 1000000; history_save accepts 0 to 1000000; prompt
+element lists and copy/paste key lists accept comma-separated values;
+word_motion and clipboard accept on or off.
 
 Examples:
   scripts/wizard --show
@@ -104,6 +109,16 @@ field_parameter() {
     autosuggest_highlight) printf 'ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE\n' ;;
     prompt_left_elements) printf 'POWERLEVEL9K_LEFT_PROMPT_ELEMENTS\n' ;;
     prompt_right_elements) printf 'POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS\n' ;;
+    history_file) printf 'HISTFILE\n' ;;
+    history_save) printf 'SAVEHIST\n' ;;
+    word_motion) printf 'MPZ_WORD_MOTION\n' ;;
+    clipboard) printf 'MPZ_CLIPBOARD\n' ;;
+    copy_keys) printf 'MPZ_COPY_KEYS\n' ;;
+    paste_keys) printf 'MPZ_PASTE_KEYS\n' ;;
+    clipboard_wl_copy) printf 'MPZ_CLIPBOARD_WL_COPY\n' ;;
+    clipboard_wl_paste) printf 'MPZ_CLIPBOARD_WL_PASTE\n' ;;
+    clipboard_xclip) printf 'MPZ_CLIPBOARD_XCLIP\n' ;;
+    clipboard_tty) printf 'MPZ_CLIPBOARD_TTY\n' ;;
     *) return 1 ;;
   esac
 }
@@ -116,6 +131,16 @@ field_description() {
     autosuggest_highlight) printf 'colour of the inline suggestion\n' ;;
     prompt_left_elements) printf 'segments on the left of the prompt\n' ;;
     prompt_right_elements) printf 'segments on the right of the prompt\n' ;;
+    history_file) printf 'where Zsh keeps its history file\n' ;;
+    history_save) printf 'how many commands Zsh writes to the history file\n' ;;
+    word_motion) printf 'word motion, selection, and clipboard editing (on/off)\n' ;;
+    clipboard) printf 'system clipboard copy/paste widgets (on/off)\n' ;;
+    copy_keys) printf 'key sequences that copy the selection (comma-separated)\n' ;;
+    paste_keys) printf 'key sequences that paste the clipboard (comma-separated)\n' ;;
+    clipboard_wl_copy) printf 'wl-copy command or path (empty: autodetect)\n' ;;
+    clipboard_wl_paste) printf 'wl-paste command or path (empty: autodetect)\n' ;;
+    clipboard_xclip) printf 'xclip command or path (empty: autodetect)\n' ;;
+    clipboard_tty) printf 'terminal for OSC 52 copy (default /dev/tty)\n' ;;
     *) return 1 ;;
   esac
 }
@@ -141,6 +166,16 @@ field_normalize() {
     autosuggest_highlight) normalize_autosuggest_highlight "$value" ;;
     prompt_left_elements) normalize_prompt_elements "$value" 'prompt_left_elements' ;;
     prompt_right_elements) normalize_prompt_elements "$value" 'prompt_right_elements' ;;
+    history_file) normalize_history_file "$value" ;;
+    history_save) normalize_history_save "$value" ;;
+    word_motion) normalize_boolean 'word_motion' "$value" ;;
+    clipboard) normalize_boolean 'clipboard' "$value" ;;
+    copy_keys) normalize_key_list 'copy_keys' "$value" ;;
+    paste_keys) normalize_key_list 'paste_keys' "$value" ;;
+    clipboard_wl_copy) normalize_command_path 'clipboard_wl_copy' "$value" ;;
+    clipboard_wl_paste) normalize_command_path 'clipboard_wl_paste' "$value" ;;
+    clipboard_xclip) normalize_command_path 'clipboard_xclip' "$value" ;;
+    clipboard_tty) normalize_command_path 'clipboard_tty' "$value" ;;
     *) return 1 ;;
   esac
 }
@@ -161,6 +196,123 @@ normalize_history_size() {
     return 1
   fi
   printf '%d' "$number"
+}
+
+normalize_history_save() {
+  local value="$1" digits number
+
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    printf 'history_save must be an integer between 0 and %d\n' "$HISTORY_SIZE_MAX"
+    return 1
+  fi
+  digits="${value#"${value%%[!0]*}"}"
+  [[ -n "$digits" ]] || digits=0
+  if (( ${#digits} > 7 )) || (( 10#$digits > HISTORY_SIZE_MAX )); then
+    printf 'history_save must be an integer between 0 and %d\n' "$HISTORY_SIZE_MAX"
+    return 1
+  fi
+  printf '%d' "$((10#$digits))"
+}
+
+normalize_history_file() {
+  local value="$1"
+
+  if [[ -z "$value" ]]; then
+    return 0
+  fi
+  if [[ "$value" != /* ]]; then
+    printf 'history_file must be an absolute path\n'
+    return 1
+  fi
+  if [[ "$value" == *"'"* || "$value" == *[[:cntrl:]]* ]]; then
+    printf 'history_file cannot contain a quote or control character\n'
+    return 1
+  fi
+  printf '%s' "$value"
+}
+
+normalize_boolean() {
+  local key="$1" value="$2"
+
+  case "${value,,}" in
+    1 | on | true | yes) printf '1' ;;
+    0 | off | false | no) printf '0' ;;
+    '') return 0 ;;
+    *)
+      printf '%s must be on or off (or 1/0)\n' "$key"
+      return 1
+      ;;
+  esac
+}
+
+normalize_key_list() {
+  local label="$1" value="$2"
+  local -a clean=()
+  local remaining element joined seen
+
+  if [[ "$value" == *, ]]; then
+    printf '%s must be a comma-separated list without a trailing comma\n' "$label"
+    return 1
+  fi
+
+  remaining="$value"
+  while [[ -n "$remaining" ]]; do
+    element=${remaining%%,*}
+    if [[ "$element" == "$remaining" ]]; then
+      remaining=''
+    else
+      remaining=${remaining#*,}
+    fi
+    element="${element#"${element%%[![:space:]]*}"}"
+    element="${element%"${element##*[![:space:]]}"}"
+    if [[ -z "$element" ]]; then
+      printf '%s must be a comma-separated list of key sequences\n' "$label"
+      return 1
+    fi
+    if [[ ! "$element" =~ ^[[:graph:]]+$ ]] || [[ "$element" == *,* ]] || [[ "$element" == *"'"* ]]; then
+      printf '%s entries must be printable key sequences without commas or single quotes\n' "$label"
+      return 1
+    fi
+    for seen in "${clean[@]}"; do
+      if [[ "$seen" == "$element" ]]; then
+        printf '%s repeats the sequence %s\n' "$label" "$element"
+        return 1
+      fi
+    done
+    clean+=("$element")
+  done
+
+  if (( ${#clean[@]} > KEY_SEQUENCE_MAX )); then
+    printf '%s accepts at most %d sequences\n' "$label" "$KEY_SEQUENCE_MAX"
+    return 1
+  fi
+
+  joined=''
+  for element in "${clean[@]}"; do
+    if [[ -n "$joined" ]]; then
+      joined+=" $element"
+    else
+      joined="$element"
+    fi
+  done
+  printf '%s' "$joined"
+}
+
+normalize_command_path() {
+  local key="$1" value="$2"
+
+  if [[ -z "$value" ]]; then
+    return 0
+  fi
+  if [[ "$value" == *[[:cntrl:]]* || "$value" == *"'"* ]]; then
+    printf '%s cannot contain a quote or control character\n' "$key"
+    return 1
+  fi
+  if [[ "$value" == ' '* || "$value" == *' ' ]]; then
+    printf '%s cannot start or end with a space\n' "$key"
+    return 1
+  fi
+  printf '%s' "$value"
 }
 
 normalize_autosuggest_highlight() {
@@ -235,11 +387,21 @@ normalize_prompt_elements() {
   printf '%s' "$joined"
 }
 
-# Canonical values are stored space-separated; input and display use commas.
+# Canonical values are stored space-separated; input and display use commas
+# for list settings, and on/off for booleans.
 field_display() {
   local key="$1" value="$2"
   case "$key" in
-    prompt_left_elements | prompt_right_elements) printf '%s' "${value// /,}" ;;
+    prompt_left_elements | prompt_right_elements | copy_keys | paste_keys)
+      printf '%s' "${value// /,}"
+      ;;
+    word_motion | clipboard)
+      case "$value" in
+        1) printf 'on' ;;
+        0) printf 'off' ;;
+        *) printf '%s' "$value" ;;
+      esac
+      ;;
     *) printf '%s' "$value" ;;
   esac
 }
@@ -251,8 +413,36 @@ field_declaration() {
     autosuggest_highlight) printf 'typeset -g ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="%s"\n' "$value" ;;
     prompt_left_elements) printf 'typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(%s)\n' "$value" ;;
     prompt_right_elements) printf 'typeset -g POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=(%s)\n' "$value" ;;
+    history_file) printf "typeset -g HISTFILE='%s'\n" "$value" ;;
+    history_save) printf 'typeset -g SAVEHIST=%s\n' "$value" ;;
+    word_motion) printf 'typeset -g MPZ_WORD_MOTION=%s\n' "$value" ;;
+    clipboard) printf 'typeset -g MPZ_CLIPBOARD=%s\n' "$value" ;;
+    copy_keys) declare_key_array 'MPZ_COPY_KEYS' "$value" ;;
+    paste_keys) declare_key_array 'MPZ_PASTE_KEYS' "$value" ;;
+    clipboard_wl_copy) printf "typeset -g MPZ_CLIPBOARD_WL_COPY='%s'\n" "$value" ;;
+    clipboard_wl_paste) printf "typeset -g MPZ_CLIPBOARD_WL_PASTE='%s'\n" "$value" ;;
+    clipboard_xclip) printf "typeset -g MPZ_CLIPBOARD_XCLIP='%s'\n" "$value" ;;
+    clipboard_tty) printf "typeset -g MPZ_CLIPBOARD_TTY='%s'\n" "$value" ;;
     *) return 1 ;;
   esac
+}
+
+# Key sequences are stored one quoted word each so bindkey still receives the
+# literal ^[ and \e spellings.
+declare_key_array() {
+  local parameter="$1" value="$2"
+  local -a words=()
+  local word joined=''
+
+  read -r -a words <<< "$value"
+  for word in "${words[@]}"; do
+    if [[ -n "$joined" ]]; then
+      joined+=" '$word'"
+    else
+      joined="'$word'"
+    fi
+  done
+  printf 'typeset -g %s=(%s)\n' "$parameter" "$joined"
 }
 
 # Read the canonical value a managed key currently holds, or nothing.
@@ -276,14 +466,19 @@ field_current() {
   [[ -n "$raw" ]] || return 0
 
   case "$key" in
-    prompt_left_elements | prompt_right_elements)
+    prompt_left_elements | prompt_right_elements | copy_keys | paste_keys)
       raw=${raw#(}
       raw=${raw%)}
       read -r -a words <<< "$raw"
       joined=''
       for word in "${words[@]}"; do
+        word=${word#\'}
+        word=${word%\'}
+        # Older managed files stored lists comma-joined; split them so a
+        # legacy value is rewritten as separate words, not one element.
+        word=${word//,/ }
         if [[ -n "$joined" ]]; then
-          joined+=",$word"
+          joined+=" $word"
         else
           joined="$word"
         fi
@@ -293,6 +488,11 @@ field_current() {
     autosuggest_highlight)
       raw=${raw#\"}
       raw=${raw%\"}
+      printf '%s' "$raw"
+      ;;
+    history_file | clipboard_wl_copy | clipboard_wl_paste | clipboard_xclip | clipboard_tty)
+      raw=${raw#\'}
+      raw=${raw%\'}
       printf '%s' "$raw"
       ;;
     *)
@@ -591,9 +791,19 @@ run_print() {
 
 PROBE_SCRIPT='
   print -r -- "HISTSIZE=${HISTSIZE-}"
+  print -r -- "SAVE=${SAVEHIST-}"
+  print -r -- "HFILE=${HISTFILE-}"
   print -r -- "AS=${ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE-}"
   print -r -- "LEFT=${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[*]-}"
   print -r -- "RIGHT=${POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[*]-}"
+  print -r -- "WM=${MPZ_WORD_MOTION-}"
+  print -r -- "CLIP=${MPZ_CLIPBOARD-}"
+  print -r -- "COPY=${MPZ_COPY_KEYS[*]-}"
+  print -r -- "PASTE=${MPZ_PASTE_KEYS[*]-}"
+  print -r -- "WLC=${MPZ_CLIPBOARD_WL_COPY-}"
+  print -r -- "WLP=${MPZ_CLIPBOARD_WL_PASTE-}"
+  print -r -- "XCL=${MPZ_CLIPBOARD_XCLIP-}"
+  print -r -- "TTY=${MPZ_CLIPBOARD_TTY-}"
 '
 
 expected_probe_lines() {
@@ -604,9 +814,20 @@ expected_probe_lines() {
     [[ -n "$value" ]] || continue
     case "$key" in
       history_size) printf 'HISTSIZE=%s\n' "$value" ;;
+      history_save) printf 'SAVE=%s\n' "$value" ;;
       autosuggest_highlight) printf 'AS=%s\n' "$value" ;;
       prompt_left_elements) printf 'LEFT=%s\n' "$value" ;;
       prompt_right_elements) printf 'RIGHT=%s\n' "$value" ;;
+      word_motion) printf 'WM=%s\n' "$value" ;;
+      clipboard) printf 'CLIP=%s\n' "$value" ;;
+      copy_keys) printf 'COPY=%s\n' "$value" ;;
+      paste_keys) printf 'PASTE=%s\n' "$value" ;;
+      clipboard_wl_copy) printf 'WLC=%s\n' "$value" ;;
+      clipboard_wl_paste) printf 'WLP=%s\n' "$value" ;;
+      clipboard_xclip) printf 'XCL=%s\n' "$value" ;;
+      clipboard_tty) printf 'TTY=%s\n' "$value" ;;
+        # HISTFILE is proven by the source-level check only: a runtime boot
+        # with the user's real history path would read and append that file.
     esac
   done
 }
@@ -641,6 +862,11 @@ validate_runtime() {
     cp -- "$staged" "$config/my-perfect-zsh/local.d/$MANAGED_NAME" || \
       die "could not stage the candidate in $config"
     chmod 600 "$config/my-perfect-zsh/local.d/$MANAGED_NAME"
+    # The candidate may name the user's real HISTFILE. The validation shell is
+    # interactive, so pin the sandbox copy to its own history file and never
+    # read or append the user's history.
+    sed -i "s|^typeset -g HISTFILE=.*\$|typeset -g HISTFILE='$TEMP_DIR/history'|" \
+      "$config/my-perfect-zsh/local.d/$MANAGED_NAME"
   fi
   ln -s "$ROOT/.zshrc" "$zdotdir/.zshrc" || die "could not link the runtime startup file"
   ln -s "$ROOT/.zshenv" "$zdotdir/.zshenv" || die "could not link the runtime environment file"
@@ -785,6 +1011,8 @@ tui_color() {
 tui_menu() {
   local selected="$1" index key value marker display
   local bold accent reset
+  local total=${#FIELD_KEYS[@]}
+  local max_digit=$(( total < 9 ? total : 9 ))
 
   bold=$(tui_color bold)
   accent=$(tui_color cyan)
@@ -813,7 +1041,7 @@ tui_menu() {
   done
   printf '\n'
   printf 'j/k or arrows move  Enter or 1-%d edit  x clear  p preview  a apply  ? help  q quit\n' \
-    "${#FIELD_KEYS[@]}"
+    "$max_digit"
 }
 
 tui_pause() {
@@ -824,10 +1052,12 @@ tui_pause() {
 }
 
 tui_help() {
+  local max_digit=$(( ${#FIELD_KEYS[@]} < 9 ? ${#FIELD_KEYS[@]} : 9 ))
+
   printf '\n%s: keys\n' "$PROGRAM"
   printf '  j / Down      move to the next setting\n'
   printf '  k / Up        move to the previous setting\n'
-  printf '  1..%d         jump to a setting\n' "${#FIELD_KEYS[@]}"
+  printf '  1..%d         jump to a setting\n' "$max_digit"
   printf '  Enter         edit the selected setting\n'
   printf '  x             clear the selected setting (core default)\n'
   printf '  p             preview the proposed file\n'

@@ -206,15 +206,26 @@ See `config/local.zsh.example` for the interface.
 
 ### Configuration wizard
 
-`scripts/wizard` customizes four machine-local settings without hand-editing
-files:
+`scripts/wizard` customizes machine-local settings without hand-editing files:
 
 ```sh
 ./scripts/wizard --show                                    # current settings
 ./scripts/wizard --set history_size=20000 --print          # preview, changes nothing
 ./scripts/wizard --set prompt_right_elements=status,time --apply
+./scripts/wizard --set history_file="$HOME/.zsh_history" --set history_save=50000
+./scripts/wizard --set word_motion=off --set clipboard=on
+./scripts/wizard --set 'copy_keys=\eC,^[[1;5C' --apply
 ./scripts/wizard --tui                                    # interactive menu
 ```
+
+It manages the history parameters (`HISTSIZE`, `HISTFILE`, `SAVEHIST`), the
+two prompt element lists, the autosuggestion colour, and the word-motion and
+clipboard knobs (`MPZ_WORD_MOTION`, `MPZ_CLIPBOARD`, `MPZ_COPY_KEYS`,
+`MPZ_PASTE_KEYS`, `MPZ_CLIPBOARD_WL_COPY`, `MPZ_CLIPBOARD_WL_PASTE`,
+`MPZ_CLIPBOARD_XCLIP`, `MPZ_CLIPBOARD_TTY`). It does not manage the shell
+options, the keymap, Powerlevel10k's style beyond the two element lists, or
+Atuin's TOML configuration; those stay with `modules/options.zsh`,
+`modules/keys.zsh`, `config/p10k.zsh`, and `scripts/install`.
 
 It writes only `<config dir>/local.d/50-wizard.zsh` (mode `600`). Preview is the
 default, so a change is always shown before it is applied, and the preview is a
