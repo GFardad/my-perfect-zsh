@@ -42,16 +42,17 @@ jobs:
         uses: ./.github/actions/setup
       - name: Run the suite
         shell: bash
+        env:
+          MPZ_SUITE_TIMEOUT: "300"
         run: |
           set +e
-          ./tests/run --no-perf > "$RUNNER_TEMP/suite.log" 2>&1
-          status=$?
+          ./tests/run --no-perf 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          status=${PIPESTATUS[0]}
           if (( status != 0 )); then
             grep -E '^not ok|^wizard: error|^install: error|passed, [1-9][0-9]* failed' \
               "$RUNNER_TEMP/suite.log" | head -25 | while IFS= read -r line; do
               printf '::error::%s\n' "$line"
             done
-            tail -80 "$RUNNER_TEMP/suite.log"
           fi
           exit "$status"
 

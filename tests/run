@@ -19,20 +19,32 @@ while (($#)); do
   shift
 done
 
-"$ROOT/scripts/lint"
+run_suite() {
+  local label="$1"
+  shift
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    printf '::notice::starting %s\n' "$label"
+  fi
+  if [[ -n "${MPZ_SUITE_TIMEOUT:-}" ]]; then
+    timeout -k 10 "$MPZ_SUITE_TIMEOUT" "$@"
+  else
+    "$@"
+  fi
+}
 
-"$ROOT/tests/smoke.zsh"
-"$ROOT/tests/word-motion.zsh"
-"$ROOT/tests/installer.zsh"
-"$ROOT/tests/universal-installer.zsh"
-"$ROOT/tests/history.zsh"
-"$ROOT/tests/extract.zsh"
-"$ROOT/tests/wizard.zsh"
-"$ROOT/tests/mpz.zsh"
-"$ROOT/tests/completion.zsh"
-python3 -m py_compile "$ROOT/tests/pty_smoke.py"
+run_suite lint "$ROOT/scripts/lint"
+run_suite smoke "$ROOT/tests/smoke.zsh"
+run_suite word-motion "$ROOT/tests/word-motion.zsh"
+run_suite installer "$ROOT/tests/installer.zsh"
+run_suite universal-installer "$ROOT/tests/universal-installer.zsh"
+run_suite history "$ROOT/tests/history.zsh"
+run_suite extract "$ROOT/tests/extract.zsh"
+run_suite wizard "$ROOT/tests/wizard.zsh"
+run_suite mpz "$ROOT/tests/mpz.zsh"
+run_suite completion "$ROOT/tests/completion.zsh"
+run_suite py-compile python3 -m py_compile "$ROOT/tests/pty_smoke.py"
 rm -rf "$ROOT/tests/__pycache__"
-python3 "$ROOT/tests/pty_smoke.py"
+run_suite pty python3 "$ROOT/tests/pty_smoke.py"
 
 if (( RUN_PERF )); then
   "$ROOT/scripts/benchmark.sh" 30
