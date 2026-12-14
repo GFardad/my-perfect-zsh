@@ -1,0 +1,994 @@
+#!/usr/bin/env zsh
+# Universal installer and first-run wizard.
+#
+# One entry point for a user who runs `./installer`: it detects the distro and
+# the terminal, installs the system packages it can install itself, installs
+# the pinned vendored dependencies, applies the privacy-safe Atuin policy, and
+# migrates an existing Zsh configuration according to the user's choice while
+# keeping every original file recoverable.
+#
+# The heavy lifting stays where it already lives: vendor pinning and the Atuin
+# rewrite are delegated to scripts/install (which the regression tests own), and
+# machine-local policy is delegated to scripts/wizard. This script owns only
+# environment detection, system-package installation, configuration migration,
+# backup, and the first-run menu.
+#
+# Migration choices:
+#   replace              back up ~/.zshrc and relink to this repository
+#   replace-plus-keys    also carry over ZLE bindkeys from the old config
+#   replace-plus-all     also carry over aliases, functions, and exports
+#
+# shellcheck disable=SC2016
+
+emulate -L zsh
+set -o err_exit
+set -o no_unset
+set -o pipe_fail
+
+PROGRAM='installer'
+ROOT=$(cd -- "${0:A:h:h}" && print -r -- "$(pwd -P)")
+INSTALL_SCRIPT="$ROOT/scripts/install"
+WIZARD_SCRIPT="$ROOT/scripts/wizard"
+UNINSTALL_SCRIPT="$ROOT/scripts/uninstall"
+LOCK="$ROOT/deps.lock"
+
+# --- Tunables, overridable for tests and automation -------------------------
+DRY_RUN=0
+ASSUME_YES=0
+NON_INTERACTIVE=0
+MIGRATION=''
+INSTALL_SYSTEM_DEPS=1
+SKIP_VENDOR=0
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/my-perfect-zsh"
+
+# --- Output -----------------------------------------------------------------
+color_enabled() {
+  [[ -t 1 ]] || return 1
+  [[ -n "${TERM:-}" && "$TERM" != 'dumb' ]] || return 1
+  return 0
+}
+
+c() {
+  local paint="$1"
+  color_enabled || return 0
+  case "$paint" in
+    bold) printf '\033[1m' ;;
+    cyan) printf '\033[36m' ;;
+    green) printf '\033[32m' ;;
+    yellow) printf '\033[33m' ;;
+    red) printf '\033[31m' ;;
+    dim) printf '\033[2m' ;;
+    *) printf '\033[0m' ;;
+  esac
+}
+
+log() { printf '%s%s:%s %s\n' "$(c bold)" "$PROGRAM" "$(c reset)" "$*"; }
+info() { printf '%s%s:%s %s\n' "$(c cyan)" "$PROGRAM" "$(c reset)" "$*"; }
+ok() { printf '%s%s:%s %s\n' "$(c green)" "$PROGRAM" "$(c reset)" "$*"; }
+warn() { printf '%s%s: warning:%s %s\n' "$(c yellow)" "$PROGRAM" "$(c reset)" "$*" >&2; }
+die() { printf '%s%s: error:%s %s\n' "$(c red)" "$PROGRAM" "$(c reset)" "$*" >&2; exit 1; }
+
+progress() {
+  (( DRY_RUN )) && return 0
+  info "$*"
+}
+
+# --- Usage ------------------------------------------------------------------
+usage() {
+  cat <<EOF
+Usage: $PROGRAM [options]
+
+Installs My Perfect ZSH end to end: system packages when possible, pinned
+vendored dependencies, the privacy-safe Atuin policy, and your shell startup
+files. Existing configuration is backed up before anything is replaced.
+
+Options:
+  --migration MODE      how to treat an existing ~/.zshrc
+                          replace        back up and relink (default)
+                          replace-plus-keys
+                                        also migrate ZLE bindkeys
+                          replace-plus-all
+                                        also migrate aliases, functions, exports
+                          keep           keep the current startup files, install
+                                        everything else
+  --no-system-deps      never invoke a package manager or sudo
+  --no-vendor           do not fetch or verify vendored checkouts
+  --yes                 accept every prompt (non-interactive default: 'replace')
+  --dry-run             print the plan; change nothing
+  --config DIR          machine-local configuration directory the runtime reads
+                          (default: $MPZ_XDG_HOME/my-perfect-zsh, where
+                          MPZ_XDG_HOME is XDG_CONFIG_HOME or ~/.config)
+  -h, --help            show this help
+EOF
+}
+
+# The runtime owns the machine-local directory. modules/bootstrap.zsh derives
+# MPZ_USER_CONFIG_DIR from XDG_CONFIG_HOME, so an installer-supplied --config
+# path that differs from it would never be read at startup. Reject a mismatch
+# instead of silently writing a file nothing loads.
+required_config_dir() {
+  print -r -- "${XDG_CONFIG_HOME:-$HOME/.config}/my-perfect-zsh"
+}
+
+USER_CONFIG_DIR_ARG=''
+while (($#)); do
+  case "$1" in
+    --migration)
+      (($# >= 2)) || die '--migration needs a mode'
+      MIGRATION="$2"; shift 2 ;;
+    --migration=*) MIGRATION=${1#*=}; shift ;;
+    --no-system-deps) INSTALL_SYSTEM_DEPS=0; shift ;;
+    --no-vendor) SKIP_VENDOR=1; shift ;;
+    --yes) ASSUME_YES=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --config)
+      (($# >= 2)) || die '--config needs a directory'
+      USER_CONFIG_DIR_ARG="$2"; shift 2 ;;
+    --config=*) USER_CONFIG_DIR_ARG=${1#*=}; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+[[ -t 0 && -t 1 ]] || NON_INTERACTIVE=1
+
+case "$MIGRATION" in
+  ''|replace|replace-plus-keys|replace-plus-all|keep) ;;
+  *) die "unknown migration mode '$MIGRATION'" ;;
+esac
+
+# The runtime reads the XDG-derived directory; validate any --config value
+# against it instead of writing a file nothing sources.
+CONFIG_DIR=$(required_config_dir)
+if [[ -n "$USER_CONFIG_DIR_ARG" ]]; then
+  typeset resolved="${USER_CONFIG_DIR_ARG:A}"
+  typeset required="${CONFIG_DIR:A}"
+  if [[ "$resolved" != "$required" ]]; then
+    die "--config must be the directory the runtime reads: $required (got $resolved)"
+  fi
+fi
+
+# --- Environment detection --------------------------------------------------
+typeset -g DETECTED_DISTRO=''
+typeset -g DISTRO_LABEL=''
+typeset -g DETECTED_TERMINAL=''
+typeset -g TERMINAL_LABEL=''
+typeset -g PKG_MANAGER=''
+typeset -g SUDO_CMD=''
+
+detect_distro() {
+  local release='' name='' pretty=''
+  if [[ -r /etc/os-release ]]; then
+    release=/etc/os-release
+  elif [[ -r /usr/lib/os-release ]]; then
+    release=/usr/lib/os-release
+  fi
+
+  if [[ -n "$release" ]]; then
+    while IFS='=' read -r key value; do
+      value=${value#\"}; value=${value%\"}
+      case "$key" in
+        ID) name="$value" ;;
+        PRETTY_NAME) pretty="$value" ;;
+      esac
+    done < "$release"
+  fi
+
+  if [[ -z "$name" ]]; then
+    if [[ -r /etc/arch-release ]]; then name='arch'
+    elif [[ -r /etc/debian_version ]]; then name='debian'
+    elif [[ -r /etc/fedora-release ]]; then name='fedora'
+    elif [[ -r /etc/redhat-release ]]; then name='rhel'
+    elif [[ -r /etc/alpine-release ]]; then name='alpine'
+    elif [[ -r /etc/SUSE-brand ]]; then name='suse'
+    elif [[ "$(uname -s)" == 'Darwin' ]]; then name='macos'
+    elif [[ "$(uname -s)" == FreeBSD ]]; then name='freebsd'
+    elif [[ "$(uname -s)" == OpenBSD ]]; then name='openbsd'
+    else name='unknown'
+    fi
+  fi
+
+  DETECTED_DISTRO="$name"
+  DISTRO_LABEL="${pretty:-$name}"
+
+  case "$name" in
+    arch|manjaro|endeavouros|garuda|artix) PKG_MANAGER='pacman' ;;
+    debian|ubuntu|linuxmint|pop|devuan|raspbian|kali|zorin|elementary) PKG_MANAGER='apt' ;;
+    fedora|rhel|centos|rocky|almalinux|nobara) PKG_MANAGER='dnf' ;;
+    opensuse*|sles) PKG_MANAGER='zypper' ;;
+    alpine) PKG_MANAGER='apk' ;;
+    void) PKG_MANAGER='xbps' ;;
+    macos) PKG_MANAGER='brew' ;;
+    freebsd) PKG_MANAGER='pkg' ;;
+    openbsd) PKG_MANAGER='pkg_add' ;;
+    gentoo) PKG_MANAGER='emerge' ;;
+    *) PKG_MANAGER='' ;;
+  esac
+}
+
+detect_terminal() {
+  local candidates=()
+
+  if [[ -n "${KITTY_WINDOW_ID:-}" || -n "${KITTY_PID:-}" ]]; then
+    candidates+='kitty'
+  elif [[ -n "${WEZTERM_PANE:-}" || "${TERM_PROGRAM:-}" == 'WezTerm' ]]; then
+    candidates+='wezterm'
+  elif [[ -n "${ALACRITTY_WINDOW_ID:-}" || "${TERM_PROGRAM:-}" == 'Alacritty' ]]; then
+    candidates+='alacritty'
+  elif [[ "${TERM_PROGRAM:-}" == 'ghostty' ]]; then
+    candidates+='ghostty'
+  elif [[ -n "${WT_SESSION:-}" ]]; then
+    candidates+='windows-terminal'
+  elif [[ "${TERM:-}" == xterm-kitty ]]; then
+    candidates+='kitty'
+  elif [[ "${TERM:-}" == foot* ]]; then
+    candidates+='foot'
+  elif [[ "${TERM:-}" == alacritty ]]; then
+    candidates+='alacritty'
+  elif [[ -n "${ZELLIJ:-}" ]]; then
+    candidates+='zellij'
+  elif [[ -n "${TMUX:-}" ]]; then
+    candidates+='tmux'
+  elif [[ "${TERM:-}" == screen* ]]; then
+    candidates+='screen'
+  elif [[ "${TERM:-}" == xterm* || "${TERM:-}" == *-256color || "${TERM:-}" == rxvt* ]]; then
+    candidates+='xterm-compatible'
+  else
+    candidates+='unknown'
+  fi
+
+  DETECTED_TERMINAL="${candidates[1]}"
+  case "$DETECTED_TERMINAL" in
+    kitty) TERMINAL_LABEL='kitty' ;;
+    wezterm) TERMINAL_LABEL='WezTerm' ;;
+    alacritty) TERMINAL_LABEL='Alacritty' ;;
+    ghostty) TERMINAL_LABEL='Ghostty' ;;
+    windows-terminal) TERMINAL_LABEL='Windows Terminal' ;;
+    foot) TERMINAL_LABEL='foot' ;;
+    zellij) TERMINAL_LABEL='Zellij' ;;
+    tmux) TERMINAL_LABEL='tmux' ;;
+    screen) TERMINAL_LABEL='GNU screen' ;;
+    xterm-compatible) TERMINAL_LABEL='xterm-compatible' ;;
+    *) TERMINAL_LABEL='unknown' ;;
+  esac
+}
+
+# A terminal that does not speak the enhanced keyboard protocol still benefits
+# from the portable CSI-5 spellings, which are already bound in modules/keys.zsh.
+# The only terminal-specific action taken here is advice.
+terminal_note() {
+  case "$DETECTED_TERMINAL" in
+    kitty|wezterm|ghostty|foot|alacritty)
+      info "terminal: $TERMINAL_LABEL reports modified keys (Ctrl-arrow, Ctrl-Backspace) as CSI sequences; word motion is bound"
+      ;;
+    tmux|screen|zellij)
+      info "terminal: $TERMINAL_LABEL multiplexes keys; the word-motion bindings in modules/keys.zsh cover the sequences it forwards"
+      ;;
+    *)
+      info "terminal: $TERMINAL_LABEL; word motion uses the portable CSI bindings"
+      ;;
+  esac
+}
+
+# --- Required tools ---------------------------------------------------------
+# Only Zsh and Git are mandatory for the published source to work. Every other
+# binary is an integration that degrades on its own.
+REQUIRED_TOOLS=(zsh git)
+RECOMMENDED_TOOLS=(atuin zoxide fzf)
+OPTIONAL_TOOLS=(bat eza fd ripgrep thefuck)
+
+tool_present() { command -v "$1" >/dev/null 2>&1; }
+
+report_tools() {
+  local tool missing=()
+  for tool in $REQUIRED_TOOLS; do
+    tool_present "$tool" || missing+=("$tool")
+  done
+  (( ${#missing[@]} )) && die "required tools are missing: ${missing[*]}"
+
+  local absent_recommended=()
+  for tool in $RECOMMENDED_TOOLS; do
+    tool_present "$tool" || absent_recommended+=("$tool")
+  done
+  if (( ${#absent_recommended[@]} )); then
+    warn "recommended tools are missing: ${absent_recommended[*]} (integrations stay disabled)"
+  fi
+
+  local absent_optional=()
+  for tool in $OPTIONAL_TOOLS; do
+    tool_present "$tool" || absent_optional+=("$tool")
+  done
+  (( ${#absent_optional[@]} )) && \
+    info "optional tools not installed: ${absent_optional[*]}"
+  return 0
+}
+
+# --- System package installation -------------------------------------------
+# Package names per distro. A missing package manager never aborts: the user
+# can install these by hand and rerun the installer.
+system_package_plan() {
+  local -a packages=(zsh git)
+
+  case "$PKG_MANAGER" in
+    pacman)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
+      ;;
+    apt)
+      packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
+      ;;
+    dnf)
+      packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
+      ;;
+    zypper)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
+      ;;
+    apk)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep curl)
+      ;;
+    xbps)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
+      ;;
+    brew)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
+      ;;
+    pkg)
+      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
+      ;;
+    *)
+      packages+=()
+      ;;
+  esac
+
+  print -r --l -- "${packages[@]}"
+}
+
+install_system_packages() {
+  (( INSTALL_SYSTEM_DEPS )) || { info 'skipping system packages (--no-system-deps)'; return 0 }
+
+  if [[ -z "$PKG_MANAGER" ]]; then
+    warn "no known package manager for ${DISTRO_LABEL:-this system}"
+    warn 'install zsh, git, atuin, zoxide, and fzf through your package manager, then rerun'
+    return 0
+  fi
+
+  local -a packages=()
+  packages=("${(@f)$(system_package_plan)}")
+
+  if (( DRY_RUN )); then
+    info "would install: ${packages[*]} using $PKG_MANAGER"
+    return 0
+  fi
+
+  local command_name="$PKG_MANAGER"
+  local -a prefix=()
+
+  if [[ "$PKG_MANAGER" != 'brew' ]] && (( EUID != 0 )); then
+    if tool_present sudo; then
+      prefix=(sudo)
+      info "root is required for $PKG_MANAGER; using sudo"
+    else
+      warn "root is required for $PKG_MANAGER but sudo is not installed"
+      warn "run this installer as root, or install ${packages[*]} yourself"
+      return 0
+    fi
+  fi
+
+  progress "installing system packages: ${packages[*]}"
+  case "$PKG_MANAGER" in
+    pacman) "${prefix[@]}" "$command_name" -S --needed --noconfirm "${packages[@]}" ;;
+    apt)
+      "${prefix[@]}" apt-get update
+      "${prefix[@]}" apt-get install -y "${packages[@]}"
+      ;;
+    dnf) "${prefix[@]}" dnf install -y "${packages[@]}" ;;
+    zypper) "${prefix[@]}" zypper install -y "${packages[@]}" ;;
+    apk) "${prefix[@]}" apk add --no-cache "${packages[@]}" ;;
+    xbps) "${prefix[@]}" xbps-install -Sy "${packages[@]}" ;;
+    brew) brew install "${packages[@]}" ;;
+    pkg) "${prefix[@]}" pkg install -y "${packages[@]}" ;;
+  esac || warn "some packages could not be installed by $PKG_MANAGER"
+}
+
+# --- Migration: backup and carry-over --------------------------------------
+typeset -g BACKUP_ROOT=''
+typeset -g MIGRATED_FILE=''
+
+migration_label() {
+  case "$MIGRATION" in
+    replace) print 'replace (backup and relink)' ;;
+    replace-plus-keys) print 'replace + keybinds' ;;
+    replace-plus-all) print 'replace + keybinds + aliases' ;;
+    keep) print 'keep existing startup files' ;;
+  esac
+}
+
+# Extra rollback points (everything other than the startup files themselves)
+# live in a timestamped directory, so repeated installations keep distinct
+# backups and never overwrite an earlier one.
+make_backup_root() {
+  local stamp candidate suffix=0
+  stamp=$(date +%Y%m%d-%H%M%S)
+  candidate="$HOME/.my-perfect-zsh-backup-$stamp"
+  while [[ -e "$candidate" ]]; do
+    (( suffix >= 1000 )) && die 'cannot find a free backup directory name'
+    suffix=$((suffix + 1))
+    candidate="$HOME/.my-perfect-zsh-backup-$stamp-$suffix"
+  done
+  BACKUP_ROOT="$candidate"
+}
+
+# Usable startup-file names and the paths the previous configuration occupied.
+STARTUP_NAMES=(.zshrc .zshenv)
+
+# Back up the startup files the user currently has. The filenames are
+# <name>.pre-mpz inside $HOME because scripts/uninstall validates both the
+# basename and the parent directory, and rejecting unknown paths is how it
+# refuses to restore something it did not install. Snapshotting happens before
+# any relinking so the backup captures the user's real configuration, not the
+# symlink this installer is about to create.
+backup_startup_files() {
+  (( DRY_RUN )) && return 0
+  local name current backup
+  for name in "${STARTUP_NAMES[@]}" .zprofile .zlogin .p10k.zsh; do
+    current="$HOME/$name"
+    [[ -e "$current" || -L "$current" ]] || continue
+    mkdir -p "$BACKUP_ROOT"
+
+    # Files the rollback contract recognizes keep the .pre-mpz spelling so a
+    # later scripts/uninstall can restore them.
+    case "$name" in
+      .zshrc|.zshenv)
+        # scripts/install wrote its own backup for the file it replaces; the
+        # timestamped copy below is an additional rollback point, not a rival.
+        backup="$HOME/$name.pre-mpz"
+        if [[ -e "$backup" || -L "$backup" ]]; then
+          backup=$(mktemp "$HOME/.$name.pre-mpz.$(date +%Y%m%d-%H%M%S).XXXXXX") || \
+            die "could not create a backup path for $current"
+        fi
+        ;;
+      *) backup="$BACKUP_ROOT/$name" ;;
+    esac
+
+    if [[ -L "$current" ]]; then
+      cp -P -p -- "$current" "$backup" || die "could not back up $current"
+    else
+      cp -p -- "$current" "$backup" || die "could not back up $current"
+    fi
+    ok "backed up $current -> $backup"
+  done
+}
+
+# scripts/uninstall reads $CONFIG_DIR/rollback-<name>-path and restores the
+# named file. scripts/install already writes that record for the replacements
+# it makes, so the installer only fills it in when it performed the relink
+# itself (--no-vendor runs skip scripts/install entirely).
+maybe_write_rollback_record() {
+  (( DRY_RUN )) && return 0
+  [[ -d "$CONFIG_DIR" ]] || return 0
+  local name record
+  for name in "${STARTUP_NAMES[@]}"; do
+    record="$CONFIG_DIR/rollback-${name}-path"
+    # A record scripts/install wrote points at the file it replaced and must
+    # not be overwritten, or rollback would restore the installer's own copy.
+    [[ -s "$record" ]] && continue
+    [[ -e "$HOME/$name.pre-mpz" || -L "$HOME/$name.pre-mpz" ]] || continue
+    printf '%s\n' "$HOME/$name.pre-mpz" > "$record"
+  done
+}
+
+# --- Carry-over extraction -------------------------------------------------
+# Extract the parts of an existing ~/.zshrc that the user wants to keep:
+#   keys    bindkey statements
+#   alias   alias and unalias statements
+#   all     anything function-like: aliases, functions, exports, setopts
+#
+# The result is written into a machine-local file that the runtime sources
+# automatically, so the migration never edits a published file.
+EXTRACTED_DIR=''
+
+write_carryover_options() {
+  local source_file="$1" mode="$2"
+  EXTRACTED_DIR="$CONFIG_DIR/local.d"
+  local target="$EXTRACTED_DIR/10-migrated.zsh"
+  # The runtime sources files in lexical order, so 50-wizard.zsh still wins
+  # over the migrated settings; the migration must not fight the wizard.
+
+  if (( DRY_RUN )); then
+    info "would write migrated settings from $source_file to $target"
+    return 0
+  fi
+
+  mkdir -p "$EXTRACTED_DIR" || die "could not create $EXTRACTED_DIR"
+  chmod 700 "$EXTRACTED_DIR"
+
+  {
+    print -r -- '# Machine-local file generated by the installer migration.'
+    print -r -- '# Source: '"$source_file"
+    print -r -- "# Delete this file to drop the migrated settings."
+    print -r -- ''
+    case "$mode" in
+      replace-plus-keys)
+        print -r -- '# ZLE bindkeys carried over from the previous configuration.'
+        print -r -- '# The published keymap is applied after local files, so owned'
+        print -r -- '# keys (Ctrl-R/T, Alt-C, Tab, Up, ?, /) keep their new owners.'
+        ;;
+      replace-plus-all)
+        print -r -- '# Aliases, functions, exports, and options carried over from the'
+        print -r -- '# previous configuration.'
+        ;;
+    esac
+    print -r -- ''
+    migrate_lines "$source_file" "$mode"
+  } > "$target" || die "could not write $target"
+  chmod 600 "$target"
+  ok "migrated settings written to $target"
+
+  # Report the bindkeys the published keymap owns, so the user knows their
+  # binding for that key did not survive rather than discovering it silently.
+  report_reserved_clashes "$source_file"
+}
+
+# Reserved-key conflicts are resolved in favour of the published keymap, which
+# is applied last in .zshrc. Reading them back from the source file keeps the
+# report independent of the file the migration produced.
+report_reserved_clashes() {
+  local source_file="$1" line sequence keymap
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    sequence=$(bindkey_sequence "$line")
+    [[ -n "$sequence" ]] || continue
+    sequence=$(canonical_sequence "$sequence")
+    keymap=$(bindkey_target_keymap "$line")
+    if is_reserved_in_keymap "$sequence" "$keymap"; then
+      warn "your bindkey for '$sequence' in the $keymap keymap was not migrated: the published keymap owns that key"
+    fi
+  done < "$source_file"
+}
+
+# Reserved sequences are the ones modules/keys.zsh rebinds. The published keymap
+# is applied AFTER machine-local files, so a migrated bindkey for one of these
+# would be silently clobbered at runtime. The list is therefore hardcoded from
+# keys.zsh rather than derived from a live keymap, which would also contain
+# every stock Zsh default and discard nearly all of the user's bindings.
+# Derived strictly from modules/keys.zsh:
+#   _mpz_bind_all '\ec' '^I' '^R' '^T' '^[[A'     -> all three keymaps
+#   '^?'                                            -> all three keymaps
+#   '/'  (bindkey -M vicmd '/')                     -> vicmd only
+#   '^H' and the CSI word-motion/edit keys         -> emacs only
+RESERVED_BY_KEYMAP_emacs=(
+  '\ec' '^I' '^R' '^T' '^[[A' '\?' '^H'
+  '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C' '^[[1;3D' '^[[1;3C'
+  '^[[3;5~' '^[[3~' '^[[H' '^[[F'
+)
+RESERVED_BY_KEYMAP_viins=(
+  '\ec' '^I' '^R' '^T' '^[[A' '\?'
+  '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C'
+)
+RESERVED_BY_KEYMAP_vicmd=(
+  '\ec' '^I' '^R' '^T' '^[[A' '\?' '/'
+  '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C'
+)
+
+# Only the surrounding quotes are stripped. The escape prefix is preserved
+# because '\ec' is itself a reserved entry: canonicalizing it to 'c' would make
+# the comparison fail and migrate a binding the published keymap overrides.
+canonical_sequence() {
+  local raw="$1"
+  raw=${raw#\'}; raw=${raw%\'}
+  raw=${raw#\"}; raw=${raw%\"}
+  print -r -- "$raw"
+}
+
+# bindkey LINE -> the key sequence LINE binds, or nothing.
+#
+# The sequence is the first argument after the `bindkey` keyword that is not a
+# flag. Flags that take a value (`-M`, `-s`, `-A`, `-d`, `-r`, `-l`, `-N`) each
+# consume the following word, so skipping by value is required rather than
+# skipping a fixed offset: the sequence sits at a different position in
+# `bindkey -M emacs '^R' widget` than in `bindkey '^R' widget`.
+bindkey_sequence() {
+  local line="$1"
+  local -a words=(${=line})
+  local index=2
+
+  # Only the binding command itself; a comment or prose mentioning bindkey is
+  # not a binding and must never be reported as a reserved-key clash.
+  [[ "${words[1]:-}" == 'bindkey' ]] || return 0
+
+  while (( index <= ${#words[@]} )); do
+    case "${words[index]}" in
+      -M|-A|-d|-l|-N)
+        # Flag with a separate value: skip both the flag and its argument.
+        index=$((index + 2))
+        ;;
+      -s)
+        # `bindkey -s SEQUENCE REPL` pushes REPL when SEQUENCE is read, so the
+        # sequence is the next word and the replacement follows it. Skipping two
+        # words here would treat the replacement string as the sequence.
+        index=$((index + 1))
+        ;;
+      -r)
+        # Unbinding has no widget and the sequence is its only remaining
+        # argument, so keep scanning from the next word.
+        index=$((index + 1))
+        ;;
+      -*)
+        # Valueless flag (-v, -e, ...): skip just the flag.
+        index=$((index + 1))
+        ;;
+      *)
+        print -r -- "${words[index]}"
+        return 0
+        ;;
+    esac
+  done
+  return 0
+}
+
+# bindkey LINE -> the keymap the binding replaces, one of emacs/viins/vicmd.
+#
+# A bare `bindkey` writes to `main`, which Zsh keeps as an alias of `emacs`, so
+# the emacs set is the correct one to compare against. Zsh's other aliases
+# (vicmd <-> command, viins <-> insert) are folded here too, because a frame of
+# the keymap this name does not describe cannot have its bindings clobbered.
+bindkey_target_keymap() {
+  local line="$1"
+  local -a words=(${=line})
+  local index=2 requested=''
+  while (( index <= ${#words[@]} )); do
+    case "${words[index]}" in
+      -M)
+        requested="${words[index + 1]:-}"
+        index=$((index + 2))
+        ;;
+      -A|-d|-l|-N)
+        index=$((index + 2))
+        ;;
+      -s)
+        index=$((index + 1))
+        ;;
+      -r)
+        index=$((index + 1))
+        ;;
+      -*)
+        index=$((index + 1))
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+  case "$requested" in
+    main|emacs) print -r -- 'emacs' ;;
+    insert|viins) print -r -- 'viins' ;;
+    command|vicmd) print -r -- 'vicmd' ;;
+    '') print -r -- 'emacs' ;;
+    *) return 1 ;;
+  esac
+}
+
+# A sequence is reserved only in the keymaps that rebind it. '/' is owned in
+# vicmd only, so comparing it against emacs would wrongly drop a user binding
+# that nothing clobbers.
+is_reserved_in_keymap() {
+  local candidate="$1" keymap="$2" reserved
+  local -a reserved_sequences=()
+  case "$keymap" in
+    emacs) reserved_sequences=("${RESERVED_BY_KEYMAP_emacs[@]}") ;;
+    viins) reserved_sequences=("${RESERVED_BY_KEYMAP_viins[@]}") ;;
+    vicmd) reserved_sequences=("${RESERVED_BY_KEYMAP_vicmd[@]}") ;;
+    *) return 1 ;;
+  esac
+  for reserved in "${reserved_sequences[@]}"; do
+    [[ "$candidate" == "$reserved" ]] && return 0
+  done
+  return 1
+}
+
+# Print the bindkey lines that migrate, one per line. A line for a reserved
+# sequence is moved to stderr so the caller can report it as clobbered instead
+# of writing a binding that would never take effect.
+migrate_lines() {
+  local source_file="$1" mode="$2"
+  local -a keep_patterns=()
+
+  case "$mode" in
+    replace-plus-keys)
+      keep_patterns=('^[[:space:]]*bindkey([[:space:]]|$)')
+      ;;
+    replace-plus-all)
+      keep_patterns=(
+        '^[[:space:]]*alias([[:space:]]|$)'
+        '^[[:space:]]*unalias([[:space:]]|$)'
+        '^[[:space:]]*bindkey([[:space:]]|$)'
+        '^[[:space:]]*(typeset|declare|export)([[:space:]]+-)?.*='
+        '^[[:space:]]*setopt([[:space:]]|$)'
+        '^[[:space:]]*unsetopt([[:space:]]|$)'
+        '^[[:space:]]*(ZSH_|=)'
+      )
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+
+  local line pattern
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    # Skip comments, blanks, and anything that would evaluate at migration time
+    # (subshells, conditionals referencing missing files) — those are not
+    # settings and are dropped with a note in the summary.
+    [[ -n "${line//[[:space:]]/}" ]] || continue
+    [[ "$line" == [[:space:]]#* ]] && continue
+
+    for pattern in "${keep_patterns[@]}"; do
+      if [[ "$line" =~ $pattern ]]; then
+        # A bindkey for a sequence the published keymap owns would be
+        # clobbered at runtime, so report it instead of writing a dead binding.
+        local sequence
+        sequence=$(bindkey_sequence "$line")
+        if [[ -n "$sequence" ]]; then
+          sequence=$(canonical_sequence "$sequence")
+        fi
+        if [[ -n "$sequence" ]] && is_reserved_in_keymap "$sequence" "$(bindkey_target_keymap "$line")"; then
+          print -u2 -- "RESERVED|$sequence|$line"
+          break
+        fi
+        print -r -- "$line"
+        break
+      fi
+    done
+  done < "$source_file"
+}
+
+# --- Startup-file relinking -------------------------------------------------
+link_startup_file() {
+  local name="$1" target="$2"
+  local current="$HOME/$name"
+
+  if [[ -L "$current" ]] && [[ "$(readlink -- "$current")" == "$target" ]]; then
+    ok "$current already links to this repository"
+    return 0
+  fi
+  if [[ -d "$current" ]]; then
+    die "$current is a directory; refusing to replace it"
+  fi
+
+  if (( DRY_RUN )); then
+    info "would link $current -> $target"
+    return 0
+  fi
+
+  local temporary_dir temporary
+  temporary_dir=$(mktemp -d "${current:h}/.mpz-link.XXXXXX") || die "could not stage the link for $current"
+  temporary="$temporary_dir/startup"
+  ln -s "$target" "$temporary" || { rm -rf -- "$temporary_dir"; die "could not create the replacement link for $current"; }
+  mv -f -- "$temporary" "$current" || { rm -rf -- "$temporary_dir"; die "could not replace $current"; }
+  rm -rf -- "$temporary_dir"
+  ok "linked $current -> $target"
+}
+
+unlink_startup_file() {
+  local name="$1"
+  local current="$HOME/$name"
+  [[ -L "$current" ]] || return 0
+  if (( DRY_RUN )); then
+    info "would remove the existing link $current"
+    return 0
+  fi
+  rm -f -- "$current"
+  ok "removed the existing link $current"
+}
+
+# The mpz command is the one entry point a user needs after the install. It
+# lives in ~/.local/bin, which the runtime already puts first on PATH.
+link_command() {
+  local target="$ROOT/scripts/mpz"
+  local current="$HOME/.local/bin/mpz"
+
+  [[ -r "$target" ]] || return 0
+
+  if (( DRY_RUN )); then
+    info "would link $current -> $target"
+    return 0
+  fi
+
+  if [[ -L "$current" ]] && [[ "$(readlink -- "$current")" == "$target" ]]; then
+    ok "$current already links to this repository"
+    return 0
+  fi
+
+  if [[ -e "$current" && ! -L "$current" ]]; then
+    warn "$current exists and is not a symlink; leaving it unchanged"
+    return 0
+  fi
+
+  mkdir -p "${current:h}" || { warn "could not create ${current:h}"; return 0; }
+  local temporary
+  temporary=$(mktemp -u "${current:h}/.mpz-command.XXXXXX")
+  ln -s "$target" "$temporary" || { warn "could not create the link for $current"; return 0; }
+  mv -f -- "$temporary" "$current" || { rm -f -- "$temporary"; warn "could not replace $current"; return 0; }
+  ok "linked $current -> $target"
+}
+
+# --- Wizard integration -----------------------------------------------------
+# The machine-local wizard writes local.d/50-wizard.zsh. This installer only
+# offers to run it; the wizard itself owns validation and preview.
+run_configuration_wizard() {
+  (( NON_INTERACTIVE )) && return 0
+
+  local answer=''
+  printf '%s: configure machine-local settings now (history size, prompt, suggestion colour)? [y/N] ' "$PROGRAM"
+  IFS= read -r answer || return 0
+  case "$answer" in
+    y|Y|yes|YES) ;;
+    *) return 0 ;;
+  esac
+
+  if [[ -x "$WIZARD_SCRIPT" || -r "$WIZARD_SCRIPT" ]]; then
+    # scripts/wizard is a bash script (shebang bash, uses ${!array[@]}), so run
+    # it through its shebang rather than under zsh, where that expansion differs.
+    "$WIZARD_SCRIPT" --config "$CONFIG_DIR" --tui || warn 'the wizard exited with a failure'
+  else
+    warn "wizard not found at $WIZARD_SCRIPT"
+  fi
+}
+
+# --- Migration menu ---------------------------------------------------------
+choose_migration() {
+  if (( NON_INTERACTIVE )); then
+    MIGRATION="${MIGRATION:-replace}"
+    info "non-interactive run; migration = $(migration_label)"
+    return 0
+  fi
+
+  if [[ -n "$MIGRATION" ]]; then
+    info "migration = $(migration_label)"
+    return 0
+  fi
+
+  local has_zshrc=0
+  [[ -e "$HOME/.zshrc" || -L "$HOME/.zshrc" ]] && has_zshrc=1
+
+  if (( ! has_zshrc )); then
+    MIGRATION='replace'
+    info 'no existing ~/.zshrc; installing fresh'
+    return 0
+  fi
+
+  local current_link=''
+  [[ -L "$HOME/.zshrc" ]] && current_link=$(readlink -- "$HOME/.zshrc")
+
+  printf '\n%s%s: existing Zsh configuration found%s\n\n' "$(c bold)" "$PROGRAM" "$(c reset)"
+  if [[ -n "$current_link" ]]; then
+    printf '  ~/.zshrc is a symlink to %s\n' "$current_link"
+  else
+    printf '  ~/.zshrc is a regular file\n'
+  fi
+  printf '  Backup directory: %s\n\n' "$BACKUP_ROOT"
+  printf '  How should the installer handle your current configuration?\n\n'
+  printf '    1) Replace, keeping my setup recoverable        backup + relink\n'
+  printf '    2) Replace, keeping my keybinds                backup + relink + migrate bindkey lines\n'
+  printf '    3) Replace, keeping keybinds and aliases       backup + relink + migrate aliases/functions/exports\n'
+  printf '    4) Keep my configuration untouched             install dependencies only\n\n'
+
+  local choice=''
+  printf '  choice [1-4] (default 1): '
+  IFS= read -r choice
+  case "$choice" in
+    ''|1) MIGRATION='replace' ;;
+    2) MIGRATION='replace-plus-keys' ;;
+    3) MIGRATION='replace-plus-all' ;;
+    4) MIGRATION='keep' ;;
+    *) warn "unrecognized choice '$choice'; defaulting to replace"; MIGRATION='replace' ;;
+  esac
+  info "migration = $(migration_label)"
+}
+
+confirm() {
+  (( ASSUME_YES )) && return 0
+  (( NON_INTERACTIVE )) && return 0
+  local answer=''
+  printf '%s: proceed? [y/N] ' "$PROGRAM"
+  IFS= read -r answer
+  case "$answer" in
+    y|Y|yes|YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# --- Main -------------------------------------------------------------------
+main() {
+  detect_distro
+  detect_terminal
+  report_tools
+
+  printf '\n%s%s: My Perfect ZSH installer%s\n' "$(c bold)" "$PROGRAM" "$(c reset)"
+  log "system:   ${DISTRO_LABEL:-unknown} (${DETECTED_DISTRO:-unknown})"
+  log "terminal: $TERMINAL_LABEL"
+  terminal_note
+
+  make_backup_root
+  choose_migration
+
+  if (( DRY_RUN )); then
+    info 'dry run: no files will change'
+  fi
+
+  if ! confirm; then
+    die 'cancelled; nothing was changed'
+  fi
+
+  install_system_packages
+  report_tools
+
+  # --- Snapshot the existing configuration BEFORE anything replaces it ---
+  # scripts/install links ~/.zshrc itself (link_startup_file at scripts/install:681),
+  # so capture the user's real files first and migrate from this snapshot.
+  case "$MIGRATION" in
+    keep)
+      info 'keeping existing startup files; the relink step is skipped'
+      pass_link_to_install_script=0
+      ;;
+    *)
+      backup_startup_files
+      pass_link_to_install_script=1
+      ;;
+  esac
+
+  if [[ "$MIGRATION" == replace-plus-* ]]; then
+    local old_zshrc="$HOME/.zshrc"
+    if [[ -f "$old_zshrc" && ! -L "$old_zshrc" ]]; then
+      write_carryover_options "$old_zshrc" "$MIGRATION"
+    else
+      info 'no regular ~/.zshrc to migrate settings from'
+    fi
+  fi
+
+  # --- Install vendored dependencies and let scripts/install relink ---
+  if (( SKIP_VENDOR )); then
+    info 'skipping vendored checkouts (--no-vendor)'
+    if (( pass_link_to_install_script )); then
+      # No scripts/install run, so the installer performs the relink and then
+      # records it for scripts/uninstall.
+      case "$MIGRATION" in
+        replace|replace-plus-*)
+          unlink_startup_file '.zshrc'
+          unlink_startup_file '.zshenv'
+          link_startup_file '.zshrc' "$ROOT/.zshrc"
+          link_startup_file '.zshenv' "$ROOT/.zshenv"
+          maybe_write_rollback_record
+          ;;
+      esac
+    fi
+  else
+    progress 'installing pinned dependencies'
+    if (( DRY_RUN )); then
+      info 'would run scripts/install'
+    else
+      if (( pass_link_to_install_script )); then
+        "$INSTALL_SCRIPT" || die 'scripts/install failed'
+      else
+        # keep mode must not replace the user's startup files.
+        "$INSTALL_SCRIPT" --no-link || die 'scripts/install failed'
+      fi
+    fi
+    # scripts/install wrote its own rollback record; the installer does not
+    # overwrite it.
+  fi
+
+  # The mpz command is created in every mode, including `keep`, because it
+  # only manages this repository and never touches the startup files.
+  link_command
+
+  run_configuration_wizard
+
+  printf '\n'
+  ok 'installation complete'
+  if [[ -n "$BACKUP_ROOT" && -d "$BACKUP_ROOT" ]]; then
+    log "backup of your previous configuration: $BACKUP_ROOT"
+  fi
+  log 'start a new shell to load the configuration'
+  log 'the mpz command manages updates, the wizard, and restore points'
+  log 'roll back any time with: '"$UNINSTALL_SCRIPT"
+}
+
+main

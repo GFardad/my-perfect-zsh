@@ -13,9 +13,11 @@ done < <(find "$ROOT" \
   -path "$ROOT/vendor" -prune -o \
   -path "$ROOT/audit" -prune -o \
   -path "$ROOT/config/local.d" -prune -o \
-  -type f \( -name '*.zsh' -o -name '.zshrc' -o -name '.zshenv' \) -print0)
+  -type f \( -name '*.zsh' -o -name '.zshrc' -o -name '.zshenv' -o \
+  -path "$ROOT/scripts/installer" -o \
+  -path "$ROOT/scripts/mpz" \) -print0)
 
-if (( failed )); then
+if ((failed)); then
   exit 1
 fi
 printf 'syntax: all Zsh files passed zsh -n\n'
