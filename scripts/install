@@ -170,6 +170,17 @@ harden_powerlevel10k() {
     "$destination/gitstatus"
 }
 
+# A 0555 directory cannot be renamed (rename needs write permission on the
+# moved directory itself), so publishing an update must relax the modes first
+# and harden the published tree again afterwards.
+relax_powerlevel10k() {
+  local destination="$1" sub
+
+  for sub in '' '/internal' '/gitstatus'; do
+    [[ -d "$destination$sub" ]] && chmod 0755 "$destination$sub"
+  done
+}
+
 verify_powerlevel10k_read_only() {
   local destination="$1"
   local directory
@@ -247,10 +258,6 @@ stage_git_checkout() {
   fi
   [[ -z "$staged_status" ]] || \
     die "$name staged checkout has local changes"
-  if [[ "$name" == powerlevel10k ]]; then
-    harden_powerlevel10k "$staged" || \
-      die "failed to make the staged Powerlevel10k checkout read-only"
-  fi
   return 0
 }
 
@@ -273,6 +280,8 @@ rollback_vendor_publish() {
     if [[ "${published_had_old_ref[index]}" == 1 ]]; then
       if ! mv -f -- "$staging_root/old/$name" "$destination"; then
         rollback_failed=1
+      elif [[ "$name" == powerlevel10k ]]; then
+        harden_powerlevel10k "$destination" || rollback_failed=1
       fi
     else
       rm -rf -- "$destination"
@@ -300,6 +309,12 @@ publish_vendor_set() {
     had_old=0
 
     if [[ -e "$destination" || -L "$destination" ]]; then
+      if [[ "$name" == powerlevel10k ]]; then
+        relax_powerlevel10k "$destination" || {
+          rollback_vendor_publish "$staging_root" published_names published_had_old || true
+          return 1
+        }
+      fi
       mkdir -p "${old:h}"
       if ! mv -- "$destination" "$old"; then
         rollback_vendor_publish "$staging_root" published_names published_had_old || true
@@ -319,6 +334,12 @@ publish_vendor_set() {
     published_had_old+=("$had_old")
     log "published $name"
   done
+
+  if [[ -d "$ROOT/vendor/powerlevel10k" ]]; then
+    harden_powerlevel10k "$ROOT/vendor/powerlevel10k" || \
+      die "failed to make $ROOT/vendor/powerlevel10k read-only"
+    verify_powerlevel10k_read_only "$ROOT/vendor/powerlevel10k"
+  fi
 
   return 0
 }
