@@ -257,7 +257,7 @@ when stdout is a terminal, so piped and scripted output stays plain text.
 
 ## Privacy and security
 
-- `compaudit` remains enabled; completion runs exactly once.
+- `compaudit` remains enabled; completion runs exactly once and startup never prompts about insecure `fpath` entries.
 - Atuin defaults to no automatic sync, no update checks, secret filtering, and
   fuzzy search. Commands whose first character is whitespace, including a tab,
   are excluded from Atuin history; Zsh history uses `HIST_IGNORE_SPACE` plus a

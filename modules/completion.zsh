@@ -21,14 +21,10 @@ fi
 
 typeset -g ZSH_COMPDUMP="$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION"
 autoload -Uz compinit
-# compinit asks before ignoring insecure fpath entries. A shell without a
-# terminal cannot answer, and aborting loses every completion, so skip the
-# insecure entries there; compaudit still lists them on demand.
-if [[ -t 0 ]]; then
-  compinit -d "$ZSH_COMPDUMP"
-else
-  compinit -i -d "$ZSH_COMPDUMP"
-fi
+# Startup must never prompt: a non-terminal shell aborts, and one with a
+# terminal blocks. Skip insecure fpath entries instead; compaudit still lists
+# them on demand.
+compinit -i -d "$ZSH_COMPDUMP"
 
 if [[ -r "$MPZ_VENDOR_DIR/fzf-tab/fzf-tab.plugin.zsh" ]]; then
   source "$MPZ_VENDOR_DIR/fzf-tab/fzf-tab.plugin.zsh"

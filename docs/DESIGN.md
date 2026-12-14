@@ -81,7 +81,8 @@ Important ordering constraints:
 ## Completion
 
 The completion module owns one real `compinit` invocation. `ZSH_DISABLE_COMPFIX`
-is not used, and `compaudit` remains active. The completion cache lives at
+is not used; `compinit -i` skips insecure `fpath` entries instead of prompting,
+and `compaudit` remains the audit tool. The completion cache lives at
 `$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION`. Completion groups show descriptions
 in fzf-tab, and the menu style is set to `no` so the picker sees the full candidate
 list. fzf-tab presents candidates from command-specific Zsh completion definitions;
