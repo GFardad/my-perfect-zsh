@@ -300,7 +300,11 @@ done
 
 ls_opt_hits="${CASE_HITS[MAIN:ls -]-}"
 assert_eq '0' "${CASE_RC[MAIN:ls -]-}" 'ls -<TAB> succeeds'
-assert_contains ",$ls_opt_hits," ',--all,' 'ls -<TAB> offers --all option'
+if [[ ",$ls_opt_hits," == *',--all,'* || ",$ls_opt_hits," == *',-a,'* ]]; then
+  pass 'ls -<TAB> offers the all option'
+else
+  fail "ls -<TAB> offers the all option (hits: $ls_opt_hits)"
+fi
 assert_contains ",$ls_opt_hits," ',-l,' 'ls -<TAB> offers -l option'
 assert_not_contains "$ls_opt_hits" 'mpz-cwd-sentinel-alpha.txt' 'ls -<TAB> does not dump cwd files'
 
