@@ -10,6 +10,7 @@ on:
         description: Existing vMAJOR.MINOR.PATCH tag to republish (leave empty to release from main)
         required: false
         type: string
+        default: ""
 
 permissions:
   contents: read
@@ -83,9 +84,11 @@ jobs:
             fi
           fi
           ./packaging/version check
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-          printf 'bump=%s\n' "$bump" >> "$GITHUB_OUTPUT"
+          {
+            printf 'tag=%s\n' "$tag"
+            printf 'version=%s\n' "$version"
+            printf 'bump=%s\n' "$bump"
+          } >> "$GITHUB_OUTPUT"
       - name: Run the suite
         shell: bash
         env:
