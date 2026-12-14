@@ -21,7 +21,14 @@ fi
 
 typeset -g ZSH_COMPDUMP="$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION"
 autoload -Uz compinit
-compinit -d "$ZSH_COMPDUMP"
+# compinit asks before ignoring insecure fpath entries. A shell without a
+# terminal cannot answer, and aborting loses every completion, so skip the
+# insecure entries there; compaudit still lists them on demand.
+if [[ -t 0 ]]; then
+  compinit -d "$ZSH_COMPDUMP"
+else
+  compinit -i -d "$ZSH_COMPDUMP"
+fi
 
 if [[ -r "$MPZ_VENDOR_DIR/fzf-tab/fzf-tab.plugin.zsh" ]]; then
   source "$MPZ_VENDOR_DIR/fzf-tab/fzf-tab.plugin.zsh"
@@ -52,7 +59,7 @@ _mpz() {
     'show:preview changes for a restore point'
   )
 
-  if (( CURRENT == 2 )); then
+  if ((CURRENT == 2)); then
     _describe 'mpz command' commands
     return
   fi
@@ -71,24 +78,24 @@ _mpz() {
   fi
 
   local subcmd=${words[2]-}
-  if (( $#words >= 2 )); then
+  if (($#words >= 2)); then
     shift words
-    (( CURRENT-- ))
+    ((CURRENT--))
   fi
   case $subcmd in
-    snapshot)
-      _arguments \
-        '--label[describe this restore point]:label:' \
-        '--with-atuin-db[include the Atuin database]' \
-        '-h[show help]' '--help[show help]' && return
-      ;;
-    check|update)
-      _arguments '--allow-drift[accept tool versions outside deps.lock]' \
-        '-h[show help]' '--help[show help]' && return
-      ;;
-    install|uninstall|tui|wizard|plan|status|link-command|unlink-command)
-      _arguments '-h[show help]' '--help[show help]' && return
-      ;;
+  snapshot)
+    _arguments \
+      '--label[describe this restore point]:label:' \
+      '--with-atuin-db[include the Atuin database]' \
+      '-h[show help]' '--help[show help]' && return
+    ;;
+  check | update)
+    _arguments '--allow-drift[accept tool versions outside deps.lock]' \
+      '-h[show help]' '--help[show help]' && return
+    ;;
+  install | uninstall | tui | wizard | plan | status | link-command | unlink-command)
+    _arguments '-h[show help]' '--help[show help]' && return
+    ;;
   esac
   if [[ -z ${_comp_mesg-} ]]; then
     _message 'no more arguments'
@@ -107,25 +114,25 @@ compdef _mpz mpz
 
 # Bun completion is deferred until the first completion request. The first
 # invocation replaces this stub in the parent shell with Bun's own function.
-if (( $+commands[bun] )); then
+if (($+commands[bun])); then
   # Some distributions ship an autoload marker named `_bun`. Replace that
   # marker, but preserve a real user-defined completion function.
-  if (( ! $+functions[_bun] )) || [[ ${functions[_bun]-} == *autoload* ]]; then
+  if ((! $+functions[_bun])) || [[ ${functions[_bun]-} == *autoload* ]]; then
     _bun() {
       local completion completion_status stub_body
-      if (( ! $+commands[bun] )); then
+      if ((! $+commands[bun])); then
         return 127
       fi
 
       stub_body="$functions[_bun]"
       completion=$(command bun completions 2>/dev/null)
       completion_status=$?
-      if (( completion_status != 0 )) || [[ -z "$completion" ]]; then
+      if ((completion_status != 0)) || [[ -z "$completion" ]]; then
         return 1
       fi
 
       eval "$completion"
-      if (( ! $+functions[_bun] )) || [[ "$functions[_bun]" == "$stub_body" ]]; then
+      if ((! $+functions[_bun])) || [[ "$functions[_bun]" == "$stub_body" ]]; then
         print -u2 -- "_bun: Bun completion did not initialize successfully"
         return 1
       fi
