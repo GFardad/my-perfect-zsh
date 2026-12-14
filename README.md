@@ -24,23 +24,77 @@ initialization, and it keeps machine-specific policy outside the published core.
 ```sh
 git clone <repository-url> my-perfect-zsh
 cd my-perfect-zsh
-./scripts/install
+./scripts/installer
 exec zsh
 ```
 
-The installer:
+One entry point. It detects the distribution and the terminal, installs the
+system packages it can (prompting before `sudo`), installs the pinned
+dependencies, applies the privacy-safe Atuin settings, and asks how to treat an
+existing configuration:
 
-1. installs the exact dependency commits into ignored `vendor/`;
-2. verifies the tested Atuin, zoxide, and fzf versions;
-3. validates and atomically applies privacy-safe Atuin settings;
-4. backs up and links `~/.zshrc` and `~/.zshenv` to this repository.
+| Choice | Effect |
+|---|---|
+| `replace` | backs up `~/.zshrc`/`~/.zshenv` and relinks them to this repository |
+| `replace + keybinds` | the same, and migrates your `bindkey` lines into `local.d/10-migrated.zsh` |
+| `replace + keybinds + aliases` | the same, and also migrates aliases, exports, and options |
+| `keep` | installs everything except the startup files; your config is untouched |
 
-Atuin changes are first written to an isolated candidate and parsed by the
-installed Atuin binary. The active configuration is replaced only after every
-privacy key and the exact `^\s+` history filter validate. The installer honors
-`ATUIN_CONFIG_DIR` when it is set explicitly. Startup-file backups use
-collision-proof names, including when a preferred backup path is a dangling
-symlink.
+Backups are written as `~/.zshrc.pre-mpz` inside `$HOME` (timestamped on
+collision), so `scripts/uninstall` restores them. `--dry-run` prints the plan
+without changing anything; `--yes` runs unattended.
+
+Migrated bindkeys land below `modules/keys.zsh`, which reasserts its owned
+keys afterwards. A bindkey you had for one of those keys (`Ctrl-R`, `Ctrl-T`,
+`Alt-C`, `Tab`, `Up`, `?`, `/`) therefore does not survive, and the installer
+says so instead of writing a binding that would silently be ignored.
+
+### The `mpz` command
+
+The installer links `~/.local/bin/mpz` to this repository, so one command
+covers everything after the install:
+
+```sh
+mpz status                 # links, repository HEAD, tool drift, restore points
+mpz tui                    # the configuration wizard, interactive
+mpz check                  # verify vendor commits and tested tool versions
+mpz update                 # refresh the vendored plugins to deps.lock
+mpz snapshot --label note  # capture the current state as a restore point
+mpz restore list           # every restore point, newest first
+mpz restore show <id>      # exactly what a restore would change
+mpz restore latest         # roll back to the newest restore point
+mpz uninstall              # restore the startup files this repository replaced
+```
+
+`mpz update` reports a tool whose version differs from `deps.lock` and stops,
+because an untested binary is a real risk rather than a detail; pass
+`--allow-drift` to accept it. `mpz install` re-runs the full installer.
+
+## Restore points
+
+`mpz snapshot` captures the state a revert has to put back: `~/.zshrc`,
+`~/.zshenv`, `~/.p10k.zsh`, the Zsh history file, the Atuin configuration, and
+the machine-local configuration directory. Restore points live outside the
+repository, in `$XDG_STATE_HOME/my-perfect-zsh/snapshots`, so deleting the clone
+keeps them.
+
+Each point is a directory with a manifest (the captured paths, their modes and
+checksums) and a copy of every file. A restore writes the captured content back
+and removes the files that were created after the snapshot, so it is a real
+revert rather than a partial one. Every restore first snapshots the state it
+replaces, so a revert is itself reversible. The Atuin database is data rather
+than configuration, so it is captured only with `--with-atuin-db`.
+
+A restore only writes inside `$HOME` and the XDG directories the runtime reads;
+a manifest pointing anywhere else is refused.
+
+The dependency work underneath is unchanged: `scripts/install` installs the
+exact `vendor/` commits, verifies the tested Atuin, zoxide, and fzf versions,
+and atomically applies the Atuin privacy settings. Atuin changes are first
+written to an isolated candidate and parsed by the installed Atuin binary. The
+active configuration is replaced only after every privacy key and the exact
+`^\s+` history filter validate. Startup-file backups use collision-proof names,
+including when a preferred backup path is a dangling symlink.
 
 Use `./scripts/install --no-link` to install dependencies without changing
 startup files. Use `./scripts/install --allow-version-drift` when using newer
@@ -71,6 +125,43 @@ Only the installer contacts GitHub, and only to fetch pinned checkouts.
 
 The final keymap is enforced in `modules/keys.zsh`, after every widget exists.
 
+## Word motion and clipboard
+
+`modules/word-motion.zsh` owns word motion, shift-selection, and system
+clipboard copy/paste. A word is a maximal run of non-blank characters, so
+symbols stay inside the word they sit in: `foo/bar_baz`, `--flag=x`,
+`err:12:30` and `&&` are each one unit, for motion, kill, and selection alike.
+
+| Key | Action |
+|---|---|
+| `Ctrl-Left` / `Ctrl-Right` | move one word |
+| `Alt-Left` / `Alt-Right` | move one word (same rule) |
+| `Ctrl-Backspace` | kill one word backward |
+| `Ctrl-Delete` | kill one word forward |
+| `Ctrl-Shift-Left` / `Ctrl-Shift-Right` | grow or shrink a word selection |
+| `Shift-Left` / `Shift-Right` | grow or shrink a character selection |
+| `Alt-Shift-C` / `Ctrl-Insert` | copy the active selection to the system clipboard (selection stays active) |
+| `Alt-Shift-V` / `Ctrl-Shift-Insert` / `Alt-Insert` | paste the system clipboard literally at the cursor |
+
+Every common terminal spelling of those keys is bound in the `emacs`, `viins`,
+`vicmd`, and `main` keymaps, so the shell edits identically across modes. The
+plain arrows clear an active selection instead of extending it. Paste strips
+only a single trailing newline while keeping interior newlines and moves the
+cursor to the end of the inserted text.
+
+Clipboard backend detection runs lazily on first use and is cached for the
+session (zero startup cost): Wayland (`wl-copy`/`wl-paste`) is preferred when
+`WAYLAND_DISPLAY` is set, then X11/XWayland (`xclip`), then a copy-only OSC 52
+escape to the controlling terminal (for SSH or minimal environments), and
+finally a quiet no-op if no backend is available.
+
+`Ctrl-Shift-C`, `Ctrl-Shift-V`, and `Shift-Insert` are not bound by default
+because terminals such as kitty intercept them before they reach ZLE. Set
+`MPZ_COPY_KEYS` / `MPZ_PASTE_KEYS` in a machine-local file if you want custom
+sequences (see `config/word-motion.zsh.example` for removing kitty's
+`ctrl+shift+c`/`v` mappings), `MPZ_CLIPBOARD=0` to disable only clipboard
+bindings, or `MPZ_WORD_MOTION=0` to fall back to Zsh's built-in word handling.
+
 ## Architecture
 
 ```text
@@ -86,12 +177,13 @@ modules/history-ui.zsh        Atuin and autosuggestions
 modules/prompt.zsh            Powerlevel10k
 modules/lazy-tools.zsh        one-shot wrappers
 modules/keys.zsh              final reserved-key enforcement
-modules/syntax.zsh            fast-syntax-highlighting, sourced last
+modules/syntax.zsh            fast-syntax-highlighting
+modules/word-motion.zsh       word motion, shift-selection, and clipboard copy/paste
 config/p10k.zsh               compact prompt policy
 config/atuin/config.toml      privacy-safe defaults
 deps.lock                     exact source and tool versions
-scripts/                      install, rollback, history import, wizard, benchmark
-tests/                        smoke, PTY, wizard, and performance checks
+scripts/                      installer, install, rollback, history import, wizard, benchmark
+tests/                        smoke, PTY, installer, wizard, and performance checks
 ```
 
 The explicit source list is the interface. Each module owns one concern and
@@ -202,7 +294,8 @@ PTY-backed ZLE dispatch behavior.
 ## Rollback
 
 ```sh
-./scripts/uninstall
+./scripts/uninstall     # restore the startup files this repository replaced
+mpz restore latest      # roll back to the newest restore point
 ```
 
 Rollback restores the most recent backup of `~/.zshrc` and `~/.zshenv`,
@@ -210,6 +303,24 @@ preserving vendor checkouts, local configuration, Atuin data, and imported
 history. Backup paths are recorded separately, so repeated installations do not
 overwrite earlier rollback points. The audit also kept a timestamped copy of the
 original live configuration.
+
+`scripts/uninstall` also removes the `~/.local/bin/mpz` link, because the
+command belongs to this repository. Restore points are left in place.
+
+## Development
+
+```sh
+./tests/run                 # syntax, lint, smoke, PTY, and performance checks
+./tests/run --no-perf       # skip the benchmark
+./scripts/check-syntax.sh   # zsh -n for every runtime file
+./scripts/install --check   # verify vendor commits and tool versions
+```
+
+The test suite proves startup silence, no forbidden startup processes, reserved
+key ownership in all supported keymaps, optional-tool fallback, retryable lazy
+parent-shell initialization, leading-whitespace and multiline history privacy,
+installer validation and rollback, wizard validation, preview isolation,
+snapshot and restore round-trips, and PTY-backed ZLE dispatch behavior.
 
 ## License
 

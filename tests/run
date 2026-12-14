@@ -42,10 +42,14 @@ if command -v pyright >/dev/null 2>&1; then
 fi
 
 "$ROOT/tests/smoke.zsh"
+"$ROOT/tests/word-motion.zsh"
 "$ROOT/tests/installer.zsh"
+"$ROOT/tests/universal-installer.zsh"
 "$ROOT/tests/history.zsh"
 "$ROOT/tests/extract.zsh"
 "$ROOT/tests/wizard.zsh"
+"$ROOT/tests/mpz.zsh"
+"$ROOT/tests/completion.zsh"
 python3 -m py_compile "$ROOT/tests/pty_smoke.py"
 rm -rf "$ROOT/tests/__pycache__"
 python3 "$ROOT/tests/pty_smoke.py"

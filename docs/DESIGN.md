@@ -36,6 +36,7 @@ interface callers need to know.
 | Lazy tools | `fuck`, `extract`, `sysinfo` exist | Retryable parent-shell initialization |
 | Keys | Reserved bindings are final | Widget detection and mode-specific fallback |
 | Syntax | Highlighting is active last | Network-free theme cache preparation |
+| Word motion | GUI-like word motion, shift-selection, clipboard copy/paste | Non-blank word bounds, lazy clipboard backend probe, multi-keymap bindings |
 
 Each module fails closed when its optional dependency is absent. Missing tools
 produce no startup diagnostics and do not leave partially initialized widgets.
@@ -60,7 +61,7 @@ It sources only a local cache file and performs no network access.
 
 ```text
 bootstrap → options → local → history → completion → navigation
-          → history UI → prompt → lazy tools → keys → syntax
+          → history UI → prompt → lazy tools → keys → syntax → word motion
 ```
 
 Important ordering constraints:
@@ -74,13 +75,19 @@ Important ordering constraints:
 - fzf-tab runs before autosuggestions and highlighting;
 - Atuin initializes in the parent shell before autosuggestions;
 - the final keymap runs after every widget exists;
-- fast-syntax-highlighting is sourced last.
+- fast-syntax-highlighting runs before `word-motion.zsh`, so its ZLE widget
+  wrapping does not wrap the `mpz-*` editing and clipboard widgets.
 
 ## Completion
 
-The repository owns one real `compinit` invocation. `ZSH_DISABLE_COMPFIX` is not
-used, and `compaudit` remains active. The completion cache lives at
-`$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION`.
+The completion module owns one real `compinit` invocation. `ZSH_DISABLE_COMPFIX`
+is not used, and `compaudit` remains active. The completion cache lives at
+`$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION`. Completion groups show descriptions
+in fzf-tab, and the menu style is set to `no` so the picker sees the full candidate
+list. fzf-tab presents candidates from command-specific Zsh completion definitions;
+it cannot infer every option directly from an arbitrary executable. MPZ provides
+completion for its own command tree, while tool-specific definitions may come
+from the tool or the operating system.
 
 Bun completion uses a deferred `_bun` function. The first request replaces the
 stub in the parent shell with Bun's generated completion. A distribution's
@@ -103,13 +110,42 @@ loaded, with `FZF_CTRL_R_COMMAND` empty so it cannot claim `Ctrl-R`.
 | `Ctrl-T` | fzf | Final file-widget binding; `undefined-key` without fzf |
 | `Alt-C` | fzf | Final directory-widget binding; `undefined-key` without fzf |
 | `Tab` | fzf-tab | Final binding; native `expand-or-complete` fallback |
-| `Up` | Native Zsh | `up-line-or-history` in all three keymaps |
+| `Up` | Native Zsh | Prefix history search in all three keymaps; Ctrl-R remains fuzzy search |
 | `?` | Native insertion | `self-insert` in insert modes; no Atuin AI widget |
 | `/` in vi command mode | Native vi search | `vi-history-search-backward` |
 | `z` / `zi` | zoxide | No competing core alias |
 
 The keys module is the enforcement point, not a convenience. Plugins may define
 functions, but the final table decides which function a key invokes.
+
+## Word motion, selection, and clipboard
+
+`modules/word-motion.zsh` owns GUI-like line editing: non-blank word motion,
+shift-selection (`Shift+Left/Right`, `Ctrl+Shift+Left/Right`), and clipboard
+copy/paste (`mpz-copy-region` and `mpz-paste-clipboard`). It loads after
+`modules/syntax.zsh` so its ZLE widgets stay unwrapped.
+
+Clipboard bindings use terminal-forwarded chords (`Alt+Shift+C` / `Ctrl+Insert`
+for copy; `Alt+Shift+V` / `Ctrl+Shift+Insert` / `Alt+Insert` for paste) across
+`emacs`, `viins`, `vicmd`, and `main`. `Ctrl+Shift+C`, `Ctrl+Shift+V`, and
+`Shift+Insert` are intentionally unbound by default because terminals such as
+kitty consume them before they reach ZLE; users who remap their terminal can
+choose their own sequences via `MPZ_COPY_KEYS` and `MPZ_PASTE_KEYS`, or disable
+the feature via `MPZ_CLIPBOARD=0` or `MPZ_WORD_MOTION=0`.
+
+Clipboard backend detection is deferred until first use and cached in memory so
+shell startup pays zero subprocess cost. Precedence is:
+
+1. `wl-copy` / `wl-paste` when `WAYLAND_DISPLAY` is set;
+2. `xclip` (`-selection clipboard`) when `DISPLAY` is set;
+3. terminal OSC 52 escape (`\e]52;c;<base64>\a` to `/dev/tty`, copy-only);
+4. quiet no-op (`zle beep` when ZLE is active, buffer untouched).
+
+Copy reads the region between `MARK` and `CURSOR` when `REGION_ACTIVE` is
+non-zero and leaves the buffer, cursor, and selection untouched. Paste inserts
+clipboard text literally at `CURSOR`, strips at most one trailing newline while
+preserving interior newlines, and advances `CURSOR` to the end of the inserted
+text. Clipboard content is never written to stdout or stderr.
 
 ## History and privacy
 
@@ -162,6 +198,7 @@ output, process arguments, logs, prompts, or transcripts.
 | Bun missing | Deferred completion stays absent; a transient failure remains retryable |
 | thefuck missing | `fuck` returns 127 and remains retryable |
 | P10k missing | No custom prompt is installed; the shell still starts |
+| Clipboard tool missing | Falls back from `wl-copy`/`wl-paste` to `xclip`, then OSC 52 (copy-only), then quiet no-op without modifying the buffer |
 | Local file writes stdout | stdout is suppressed; stderr remains visible |
 
 ## Performance method
