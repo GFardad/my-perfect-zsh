@@ -8,12 +8,12 @@ typeset -g PASSED=0
 typeset -g FAILED=0
 
 pass() {
-  (( PASSED++ ))
+  ((PASSED++))
   print -r -- "ok - $1"
 }
 
 fail() {
-  (( FAILED++ ))
+  ((FAILED++))
   print -u2 -- "not ok - $1"
 }
 
@@ -112,5 +112,51 @@ else
   pass 'bootstrap clone skipped (no release tag available)'
 fi
 
+# Upgrade path: a clean checkout follows the packaged tag, a dirty one stays.
+upgrade_source="$tmp/upgrade-source"
+git -c init.defaultBranch=main init -q "$upgrade_source"
+mkdir -p "$upgrade_source/scripts"
+cat >"$upgrade_source/scripts/installer" <<'EOF'
+#!/bin/sh
+printf 'Usage: installer\n'
+EOF
+chmod +x "$upgrade_source/scripts/installer"
+printf 'one\n' >"$upgrade_source/README"
+git -C "$upgrade_source" -c user.name=test -c user.email=test@example.invalid add -A
+git -C "$upgrade_source" -c user.name=test -c user.email=test@example.invalid \
+  commit -q -m one
+git -C "$upgrade_source" tag v0.1.0
+printf 'two\n' >"$upgrade_source/README"
+git -C "$upgrade_source" -c user.name=test -c user.email=test@example.invalid \
+  commit -q -am two
+git -C "$upgrade_source" tag v0.1.1
+
+upgrade_destination="$tmp/upgrade-dest"
+MY_PERFECT_ZSH_DIR="$upgrade_destination" \
+  MY_PERFECT_ZSH_URL="file://$upgrade_source" \
+  MY_PERFECT_ZSH_VERSION=0.1.0 \
+  "$launcher" install --help >/dev/null 2>&1
+old_commit=$(git -C "$upgrade_source" rev-parse 'v0.1.0^{commit}')
+assert_eq "$old_commit" "$(git -C "$upgrade_destination" rev-parse HEAD)" \
+  'bootstrap starts at the requested tag'
+
+MY_PERFECT_ZSH_DIR="$upgrade_destination" \
+  MY_PERFECT_ZSH_URL="file://$upgrade_source" \
+  MY_PERFECT_ZSH_VERSION=0.1.1 \
+  "$launcher" install --help >/dev/null 2>&1
+new_commit=$(git -C "$upgrade_source" rev-parse 'v0.1.1^{commit}')
+assert_eq "$new_commit" "$(git -C "$upgrade_destination" rev-parse HEAD)" \
+  'launcher upgrades a clean checkout'
+
+printf 'local edit\n' >>"$upgrade_destination/README"
+dirty_output=$(MY_PERFECT_ZSH_DIR="$upgrade_destination" \
+  MY_PERFECT_ZSH_URL="file://$upgrade_source" \
+  MY_PERFECT_ZSH_VERSION=0.1.0 \
+  "$launcher" install --help 2>&1)
+assert_contains "$dirty_output" 'local changes' \
+  'dirty checkout is not switched'
+assert_eq "$new_commit" "$(git -C "$upgrade_destination" rev-parse HEAD)" \
+  'dirty checkout keeps its commit'
+
 print -r -- "packaging: ${PASSED} passed, ${FAILED} failed"
-(( FAILED == 0 ))
+((FAILED == 0))

@@ -6,7 +6,7 @@
 # tag into the XDG data directory and hands over to the repository installer.
 set -euo pipefail
 
-VERSION=0.1.1
+VERSION=0.1.2
 DEFAULT_URL='https://github.com/GFardad/my-perfect-zsh.git'
 
 usage() {
@@ -31,6 +31,10 @@ EOF
 die() {
   printf 'my-perfect-zsh: %s\n' "$*" >&2
   exit 1
+}
+
+warn() {
+  printf 'my-perfect-zsh: warning: %s\n' "$*" >&2
 }
 
 command=${1:-install}
@@ -59,7 +63,24 @@ data_home=${XDG_DATA_HOME:-${HOME:?HOME is not set}/.local/share}
 destination=${MY_PERFECT_ZSH_DIR:-$data_home/my-perfect-zsh}
 
 if [[ -d "$destination/.git" ]]; then
-  :
+  current=$(git -C "$destination" rev-parse --verify 'HEAD^{commit}' 2>/dev/null) ||
+    die "$destination is not a usable git checkout"
+  target=$(git -C "$destination" rev-parse --verify "refs/tags/v$version^{commit}" 2>/dev/null || true)
+  if [[ -z "$target" ]]; then
+    if git -C "$destination" fetch --quiet --depth 1 origin \
+      "refs/tags/v$version:refs/tags/v$version" 2>/dev/null; then
+      target=$(git -C "$destination" rev-parse --verify "refs/tags/v$version^{commit}" 2>/dev/null || true)
+    fi
+  fi
+  if [[ -z "$target" ]]; then
+    warn "tag v$version is unavailable; keeping the existing checkout"
+  elif [[ "$current" != "$target" ]]; then
+    if [[ -n "$(git -C "$destination" status --porcelain --untracked-files=no)" ]]; then
+      warn "$destination has local changes; not switching to v$version"
+    elif ! git -C "$destination" checkout --quiet --detach "refs/tags/v$version"; then
+      warn "could not switch $destination to v$version"
+    fi
+  fi
 elif [[ -e "$destination" ]]; then
   die "$destination exists but is not a git checkout"
 else
