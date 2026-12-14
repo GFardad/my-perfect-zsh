@@ -50,17 +50,27 @@ assert_not_contains() {
   fi
 }
 
+assert_no_stderr() {
+  local file="$1" message="$2" bytes text
+
+  bytes=$(wc -c <"$file" 2>/dev/null || print -r -- 0)
+  if ((bytes == 0)); then
+    pass "$message"
+  else
+    text=$(tr '\n' ' ' <"$file")
+    fail "$message (bytes=$bytes: $text)"
+  fi
+}
+
 TEMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mpz-smoke.XXXXXX") || exit 1
 trap 'rm -rf -- "$TEMP_ROOT"' EXIT INT TERM
 
 typeset -g HAVE_ATUIN=0
 typeset -g HAVE_FZF=0
 typeset -g HAVE_ZOXIDE=0
-typeset -g HAVE_BUN=0
 (($+commands[atuin])) && HAVE_ATUIN=1
 (($+commands[fzf])) && HAVE_FZF=1
 (($+commands[zoxide])) && HAVE_ZOXIDE=1
-(($+commands[bun])) && HAVE_BUN=1
 
 export ATUIN_HOME="$TEMP_ROOT/atuin-home"
 export ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin"
@@ -84,7 +94,8 @@ ln -s "$ROOT/.zshrc" "$TEMP_ROOT/zdot/.zshrc"
 ln -s "$ROOT/.zshenv" "$TEMP_ROOT/zdot/.zshenv"
 
 # Instrument commands that must never run during startup. The shims are
-# discoverable so optional integrations initialize, but they log any call.
+# discoverable so optional integrations initialize, but they log any call. The
+# bun shim also makes a host without Bun exercise the deferred completion path.
 for command_name in fetch fastfetch bun thefuck python python3 fzf curl wget; do
   cat >"$TEMP_ROOT/shims/$command_name" <<'EOF'
 #!/bin/sh
@@ -112,7 +123,7 @@ run_test_shell 'exit' >"$TEMP_ROOT/startup.out" 2>"$TEMP_ROOT/startup.err"
 STARTUP_RC=$?
 assert_eq 0 "$STARTUP_RC" 'isolated startup exits successfully'
 assert_eq 0 "$(wc -c <"$TEMP_ROOT/startup.out")" 'startup emits no stdout'
-assert_eq 0 "$(wc -c <"$TEMP_ROOT/startup.err")" 'startup emits no stderr'
+assert_no_stderr "$TEMP_ROOT/startup.err" 'startup emits no stderr'
 assert_eq 700 "$(stat -c '%a' "$TEMP_ROOT/config/my-perfect-zsh")" \
   'machine-local configuration directory has mode 700'
 assert_eq 600 "$(stat -c '%a' "$TEMP_ROOT/cache/fast-syntax-highlighting/secondary_theme.zsh")" \
@@ -232,11 +243,8 @@ else
 fi
 assert_contains "$PROBE" 'function|lazy_fuck|1' 'lazy fuck wrapper exists in the parent shell'
 assert_contains "$PROBE" 'function|lazy_extract|1' 'lazy extract wrapper exists in the parent shell'
-if ((HAVE_BUN)); then
-  assert_contains "$PROBE" 'function|bun|1' 'deferred Bun completion exists in the parent shell'
-else
-  assert_contains "$PROBE" 'function|bun|0' 'deferred Bun completion is absent without Bun'
-fi
+assert_contains "$PROBE" 'function|bun|1' \
+  'deferred Bun completion exists when Bun is discoverable'
 if ((HAVE_FZF)); then
   assert_contains "$PROBE" 'function|fzf_history|1' 'fzf history fallback function is available'
 else
@@ -298,7 +306,7 @@ HOME="$TEMP_ROOT/home" \
   /usr/bin/zsh -lic 'exit' >"$TEMP_ROOT/minimal.out" 2>"$TEMP_ROOT/minimal.err"
 MINIMAL_RC=$?
 assert_eq 0 "$MINIMAL_RC" 'startup succeeds without optional integrations'
-assert_eq 0 "$(wc -c <"$TEMP_ROOT/minimal.err")" 'missing optional integrations emit no stderr'
+assert_no_stderr "$TEMP_ROOT/minimal.err" 'missing optional integrations emit no stderr'
 MINIMAL_BINDINGS=$(HOME="$TEMP_ROOT/home" \
   XDG_CONFIG_HOME="$TEMP_ROOT/config" \
   XDG_CACHE_HOME="$TEMP_ROOT/cache" \
