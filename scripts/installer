@@ -96,7 +96,7 @@ Options:
   --yes                 accept every prompt (non-interactive default: 'replace')
   --dry-run             print the plan; change nothing
   --config DIR          machine-local configuration directory the runtime reads
-                          (default: $MPZ_XDG_HOME/my-perfect-zsh, where
+                          (default: \$MPZ_XDG_HOME/my-perfect-zsh, where
                           MPZ_XDG_HOME is XDG_CONFIG_HOME or ~/.config)
   -h, --help            show this help
 EOF

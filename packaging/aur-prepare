@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Refresh the AUR repository files from the canonical launcher and LICENSE.
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+AUR=$ROOT/packaging/aur
+
+version=$(sed -n 's/^VERSION=//p' "$ROOT/packaging/my-perfect-zsh" | head -n 1)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  printf 'aur/prepare: invalid launcher version: %s\n' "$version" >&2
+  exit 1
+}
+
+install -m755 "$ROOT/packaging/my-perfect-zsh" "$AUR/my-perfect-zsh"
+install -m644 "$ROOT/LICENSE" "$AUR/LICENSE"
+
+sed -i "s/^pkgver=.*/pkgver=$version/" "$AUR/PKGBUILD"
+launcher_sum=$(sha256sum "$AUR/my-perfect-zsh" | cut -d' ' -f1)
+license_sum=$(sha256sum "$AUR/LICENSE" | cut -d' ' -f1)
+sed -i "s/^sha256sums=.*/sha256sums=('$launcher_sum' '$license_sum')/" "$AUR/PKGBUILD"
+
+if command -v makepkg >/dev/null 2>&1; then
+  (cd "$AUR" && makepkg --printsrcinfo >.SRCINFO)
+  printf 'aur/prepare: refreshed v%s\n' "$version"
+else
+  printf 'aur/prepare: refreshed v%s (install makepkg to regenerate .SRCINFO)\n' "$version" >&2
+fi

@@ -7,6 +7,9 @@ config/local.d/
 # Private audit captures and traces.
 audit/
 
+# Built release packages.
+dist/
+
 # Zsh and test artifacts.
 *.zwc
 *.pyc

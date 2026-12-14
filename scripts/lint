@@ -20,6 +20,9 @@ if command -v shellcheck >/dev/null 2>&1; then
     "$ROOT/scripts/check-syntax.sh" \
     "$ROOT/scripts/lint" \
     "$ROOT/.github/scripts/install-pinned-tools.sh" \
+    "$ROOT/packaging/my-perfect-zsh" \
+    "$ROOT/packaging/debian/build" \
+    "$ROOT/packaging/aur-prepare" \
     "$ROOT/tests/run"
 fi
 

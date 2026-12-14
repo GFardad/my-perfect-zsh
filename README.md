@@ -309,7 +309,7 @@ schedule, and manual dispatch:
 - `ci.yml` — static checks (`scripts/lint`), the full suite
   (`tests/run --no-perf`), and a clean-HOME installer dry run.
 - `release.yml` — on a `v*` tag it re-runs the suite, then publishes a GitHub
-  Release with a source archive and a SHA-256 checksum.
+  Release with the source archive, its SHA-256 checksum, and a `.deb`.
 
 CI installs the exact versions pinned in `deps.lock` (atuin 18.24.8, zoxide
 0.10.0, fzf 0.75.0) from their release archives, verifies each archive by
@@ -325,6 +325,21 @@ locally:
 
 The suite targets Linux: the smoke tests invoke `/usr/bin/zsh` directly, so the
 pipeline runs on Ubuntu runners rather than macOS.
+
+## Distribution packages
+
+Release tags publish a Debian package on the GitHub release and keep an
+Arch-ready PKGBUILD in `packaging/aur`. Both packages install a bootstrap
+command rather than the configuration itself: `my-perfect-zsh` clones the
+matching tagged release into `${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh`
+and runs its installer. The checkout stays user-owned, so `mpz update`, restore
+points, and the installer keep working.
+
+```sh
+packaging/debian/build              # build dist/my-perfect-zsh_<version>_all.deb
+packaging/aur-prepare               # refresh packaging/aur from the launcher
+(cd packaging/aur && makepkg -f)    # build the Arch package
+```
 
 ## Development
 
@@ -356,21 +371,6 @@ original live configuration.
 
 `scripts/uninstall` also removes the `~/.local/bin/mpz` link, because the
 command belongs to this repository. Restore points are left in place.
-
-## Development
-
-```sh
-./tests/run                 # syntax, lint, smoke, PTY, and performance checks
-./tests/run --no-perf       # skip the benchmark
-./scripts/check-syntax.sh   # zsh -n for every runtime file
-./scripts/install --check   # verify vendor commits and tool versions
-```
-
-The test suite proves startup silence, no forbidden startup processes, reserved
-key ownership in all supported keymaps, optional-tool fallback, retryable lazy
-parent-shell initialization, leading-whitespace and multiline history privacy,
-installer validation and rollback, wizard validation, preview isolation,
-snapshot and restore round-trips, and PTY-backed ZLE dispatch behavior.
 
 ## License
 

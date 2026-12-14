@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Bootstrap installer for My Perfect ZSH.
+#
+# A package cannot own a self-updating, user-writable Zsh checkout, so the
+# distro packages install this launcher instead. It clones the matching release
+# tag into the XDG data directory and hands over to the repository installer.
+set -euo pipefail
+
+VERSION=0.1.1
+DEFAULT_URL='https://github.com/GFardad/my-perfect-zsh.git'
+
+usage() {
+  cat <<'EOF'
+Usage: my-perfect-zsh [install] [installer options]
+
+Clone the tagged release into ${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh
+and run its installer. Installer options such as --dry-run, --yes,
+--migration keep, or --no-system-deps pass through unchanged.
+
+Environment:
+  MY_PERFECT_ZSH_DIR      checkout location (default: the XDG data directory)
+  MY_PERFECT_ZSH_URL      clone URL (default: the GitHub repository)
+  MY_PERFECT_ZSH_VERSION  release tag to install (default: this package)
+
+Options:
+  -h, --help      show this help
+  --version       print the packaged version
+EOF
+}
+
+die() {
+  printf 'my-perfect-zsh: %s\n' "$*" >&2
+  exit 1
+}
+
+command=${1:-install}
+case "$command" in
+  -h|--help|help)
+    usage
+    exit 0
+    ;;
+  --version|-V)
+    printf '%s\n' "$VERSION"
+    exit 0
+    ;;
+  install)
+    if (($#)); then
+      shift
+    fi
+    ;;
+  *)
+    die "unknown command: $command (try --help)"
+    ;;
+esac
+
+url=${MY_PERFECT_ZSH_URL:-$DEFAULT_URL}
+version=${MY_PERFECT_ZSH_VERSION:-$VERSION}
+data_home=${XDG_DATA_HOME:-${HOME:?HOME is not set}/.local/share}
+destination=${MY_PERFECT_ZSH_DIR:-$data_home/my-perfect-zsh}
+
+if [[ -d "$destination/.git" ]]; then
+  :
+elif [[ -e "$destination" ]]; then
+  die "$destination exists but is not a git checkout"
+else
+  mkdir -p -- "$(dirname -- "$destination")"
+  git clone --quiet --depth 1 --branch "v$version" "$url" "$destination" ||
+    die "cannot clone v$version from $url"
+fi
+
+exec "$destination/scripts/installer" "$@"

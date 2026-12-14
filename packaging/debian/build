@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Build the bootstrap .deb for distribution.
+#
+# The package installs /usr/bin/my-perfect-zsh, which clones the matching
+# release tag into the caller's XDG data directory and runs scripts/installer.
+# Packaging the source tree itself would install read-only files the runtime
+# and the installer expect to update, so the package ships the launcher only.
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+version=''
+output=''
+
+usage() {
+  cat <<'EOF'
+Usage: packaging/debian/build [--version VERSION] [--output DIR]
+
+Options:
+  --version VERSION  package version (default: VERSION in the launcher)
+  --output DIR       output directory (default: ./dist)
+  -h, --help         show this help
+EOF
+}
+
+die() {
+  printf 'debian/build: %s\n' "$*" >&2
+  exit 1
+}
+
+while (($#)); do
+  case "$1" in
+    --version)
+      (($# >= 2)) || die '--version needs a value'
+      version=$2
+      shift 2
+      ;;
+    --version=*)
+      version=${1#*=}
+      shift
+      ;;
+    --output)
+      (($# >= 2)) || die '--output needs a directory'
+      output=$2
+      shift 2
+      ;;
+    --output=*)
+      output=${1#*=}
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die "unknown option: $1"
+      ;;
+  esac
+done
+
+if [[ -z "$version" ]]; then
+  version=$(sed -n 's/^VERSION=//p' "$ROOT/packaging/my-perfect-zsh" | head -n 1)
+fi
+version=${version#v}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version '$version'"
+output=${output:-$ROOT/dist}
+mkdir -p -- "$output"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/my-perfect-zsh-deb.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+install -Dm755 "$ROOT/packaging/my-perfect-zsh" "$work/usr/bin/my-perfect-zsh"
+install -Dm644 "$ROOT/LICENSE" "$work/usr/share/doc/my-perfect-zsh/copyright"
+mkdir -p -- "$work/DEBIAN"
+cat >"$work/DEBIAN/control" <<EOF
+Package: my-perfect-zsh
+Version: ${version}-1
+Architecture: all
+Maintainer: GFardad <GFardad@users.noreply.github.com>
+Depends: bash, git, zsh
+Section: shells
+Priority: optional
+Homepage: https://github.com/GFardad/my-perfect-zsh
+Description: bootstrap installer for the My Perfect ZSH configuration
+ Runs the tagged release installer after cloning it into the user's XDG data
+ directory. The configuration itself stays user-owned and self-updating.
+EOF
+
+package="$output/my-perfect-zsh_${version}-1_all.deb"
+dpkg-deb --root-owner-group --build "$work" "$package" >/dev/null
+printf '%s\n' "$package"
