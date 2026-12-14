@@ -25,6 +25,9 @@ if command -v shellcheck >/dev/null 2>&1; then
     "$ROOT/packaging/debian/build" \
     "$ROOT/packaging/aur-prepare" \
     "$ROOT/packaging/aur-publish" \
+    "$ROOT/packaging/sign" \
+    "$ROOT/packaging/mirror-push" \
+    "$ROOT/packaging/debian/ppa" \
     "$ROOT/tests/run"
 fi
 

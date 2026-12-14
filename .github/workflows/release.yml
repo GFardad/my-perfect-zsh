@@ -29,6 +29,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      bump: ${{ steps.version.outputs.bump }}
     steps:
       - name: Validate the dispatch tag
         env:
@@ -148,6 +149,17 @@ jobs:
           (cd dist && sha256sum "my-perfect-zsh-$TAG.tar.gz" \
             >"my-perfect-zsh-$TAG.tar.gz.sha256")
           ./packaging/debian/build --output dist
+      - name: Sign release artifacts
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.RELEASE_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
+            printf '::notice::RELEASE_GPG_PRIVATE_KEY is not configured; publishing unsigned artifacts.\n'
+            exit 0
+          fi
+          ./packaging/sign dist/*
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -193,3 +205,80 @@ jobs:
         run: |
           ./packaging/version check
           ./packaging/aur-publish
+
+  mirror:
+    name: Publish to the mirror
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MIRROR_REMOTE: ${{ secrets.MIRROR_REMOTE }}
+      MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
+    steps:
+      - name: Check for mirror credentials
+        id: gate
+        run: |
+          if [[ -z "${MIRROR_REMOTE:-}" ]]; then
+            echo '::notice::MIRROR_REMOTE is not configured; skipping mirror publication.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+      - name: Push the release to the mirror
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          MIRROR_TAG: ${{ needs.release.outputs.tag }}
+          MIRROR_BRANCH: main
+        run: |
+          ./packaging/mirror-push
+
+  ppa:
+    name: Publish to the Launchpad PPA
+    needs: release
+    if: needs.release.outputs.bump == 'true' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      LAUNCHPAD_PPA: ${{ secrets.LAUNCHPAD_PPA }}
+      GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+      GPG_KEY_ID: ${{ secrets.RELEASE_GPG_KEY_ID }}
+    steps:
+      - name: Check for PPA credentials
+        id: gate
+        run: |
+          if [[ -z "${LAUNCHPAD_PPA:-}" && -z "${GPG_PRIVATE_KEY:-}" ]]; then
+            echo '::notice::LAUNCHPAD_PPA and RELEASE_GPG_PRIVATE_KEY are not configured; skipping PPA publication.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          elif [[ -z "${LAUNCHPAD_PPA:-}" ]]; then
+            echo '::notice::LAUNCHPAD_PPA is not configured; skipping PPA publication.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          elif [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
+            echo '::notice::RELEASE_GPG_PRIVATE_KEY is not configured; skipping PPA publication.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+      - name: Install dput and GnuPG
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dput dpkg-dev gnupg
+      - name: Build and upload the source package
+        if: steps.gate.outputs.enabled == 'true'
+        run: ./packaging/debian/ppa

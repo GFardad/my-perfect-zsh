@@ -312,7 +312,9 @@ and the clean-HOME installer dry run on exactly that tree. Only after both pass
 does it commit the refreshed `packaging/` tree as
 `chore: release v<version> [skip ci]`, push the annotated `v<version>` tag
 with an atomic push, build the source archive (with a SHA-256 checksum) and
-the `.deb`, and publish a GitHub Release with generated notes.
+the `.deb`, sign each artifact when the release signing secret is configured,
+and publish a GitHub Release with generated notes. Signed files travel as
+`.asc` alongside the artifacts they sign.
 Releases share one serialized concurrency group (`queue: max`); a run whose
 `main` moved aborts without tagging, and the queued run for the newer commit
 releases it. If `main` is protected, the ruleset must let GitHub Actions push,
@@ -345,12 +347,25 @@ locally:
 The suite targets Linux: the smoke tests invoke `/usr/bin/zsh` directly, so the
 pipeline runs on Ubuntu runners rather than macOS.
 
-After a release from `main` or a dispatch without a tag, the workflow publishes
-to the AUR when the `AUR_SSH_KEY` secret is set: `packaging/aur-publish` pushes
-the refreshed `packaging/aur` files to the AUR repository. Tag republishing
-leaves AUR unchanged. Without the secret the job prints a notice and skips
-publication. Ubuntu PPA publication is not automated and still needs Launchpad
-credentials.
+Publication beyond the GitHub release is credential-gated. Each gated step or
+job checks its secret; when the secret is absent it prints a `::notice::` and
+skips instead of failing the run:
+
+| Secret | Enables | Without it |
+|---|---|---|
+| `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | `packaging/sign` signs every `dist/*` artifact and attaches the armored signature as `<artifact>.asc` | artifacts publish unsigned |
+| `AUR_SSH_KEY` | `packaging/aur-publish` pushes the refreshed `packaging/aur` files after a release from `main` or a dispatch without a tag | the AUR job skips, and tag republishing leaves the AUR unchanged |
+| `MIRROR_REMOTE` (optional `MIRROR_SSH_KEY`) | the `mirror` job pushes the release tag and `main` to the remote with `packaging/mirror-push` | the mirror job skips |
+| `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds the native source package for the release version and uploads it with `packaging/debian/ppa` | the PPA job skips |
+
+The signing step runs inside the release job before the GitHub release is
+published, so the `.asc` signatures are attached next to `.tar.gz`, `.sha256`,
+and `.deb` artifacts. The mirror job runs for every release, including a tag
+republish. The PPA job runs when the release bumped to a new version, and also
+when a tag is supplied to a manual dispatch so a failed upload can be retried;
+a tag push that merely republishes skips PPA to avoid a duplicate Launchpad
+source upload. With no secrets configured, a release still completes: artifacts
+stay unsigned, and every gated step or job posts a notice and skips.
 
 ## Distribution packages
 

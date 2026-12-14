@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Sign release artifacts with detached ASCII-armored OpenPGP signatures.
+#
+# GPG_PRIVATE_KEY, when set, is imported into the current GNUPGHOME before
+# signing; its value is never printed. GPG_KEY_ID optionally selects the
+# signing key. Each signature is written next to its artifact as FILE.asc and
+# verified immediately.
+set -euo pipefail
+set +x
+
+die() {
+  printf 'sign: %s\n' "$*" >&2
+  exit 1
+}
+
+if (($# == 0)); then
+  printf 'Usage: %s FILE...\n' "${0##*/}" >&2
+  exit 2
+fi
+
+command -v gpg >/dev/null 2>&1 || die 'gpg is required but was not found'
+
+for file in "$@"; do
+  [[ -f $file && -r $file ]] || die "not a readable file: $file"
+done
+
+private_key=${GPG_PRIVATE_KEY:-}
+if [[ -n $private_key ]]; then
+  if ! printf '%s' "$private_key" | gpg --batch --import >/dev/null 2>&1; then
+    die 'failed to import GPG_PRIVATE_KEY'
+  fi
+  unset private_key GPG_PRIVATE_KEY
+fi
+
+secret_keys=$(gpg --batch --list-secret-keys --with-colons 2>/dev/null) ||
+  secret_keys=''
+[[ $secret_keys == *sec:* ]] ||
+  die 'no secret key in the current GNUPGHOME'
+
+local_user=()
+gpg_key_id=${GPG_KEY_ID:-}
+if [[ -n $gpg_key_id ]]; then
+  local_user=(--local-user "$gpg_key_id")
+fi
+
+for file in "$@"; do
+  signature=$file.asc
+  if ! gpg --batch --yes --armor --detach-sign "${local_user[@]}" \
+    --output "$signature" -- "$file"; then
+    die "failed to sign: $file"
+  fi
+  if ! gpg --batch --verify "$signature" "$file" >/dev/null 2>&1; then
+    die "signature verification failed: $signature"
+  fi
+  printf 'sign: signed %s\n' "$file"
+done

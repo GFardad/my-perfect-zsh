@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Mirror the current release HEAD and optional tag to a secondary remote.
+#
+# MIRROR_REMOTE is required. MIRROR_BRANCH defaults to main. MIRROR_TAG is
+# pushed when set. MIRROR_SSH_KEY, supplied by the release workflow, is written
+# to a mode-600 temporary file, removed from the environment immediately, and
+# never printed.
+set -euo pipefail
+set +x
+
+die() {
+  printf 'mirror-push: %s\n' "$*" >&2
+  exit 1
+}
+
+command -v git >/dev/null 2>&1 || die 'git is required but was not found'
+
+remote=${MIRROR_REMOTE:-}
+[[ -n $remote ]] || die 'MIRROR_REMOTE is not set'
+branch=${MIRROR_BRANCH:-main}
+tag=${MIRROR_TAG:-}
+
+git rev-parse --git-dir >/dev/null 2>&1 || die 'not inside a git repository'
+git rev-parse --verify --quiet HEAD >/dev/null 2>&1 ||
+  die 'HEAD does not point to a commit'
+
+if [[ -n $tag ]]; then
+  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null 2>&1 ||
+    die "tag is missing from the local repository: $tag"
+fi
+
+tmp=''
+cleanup() {
+  if [[ -n $tmp ]]; then
+    rm -rf -- "${tmp:?}"
+  fi
+}
+trap cleanup EXIT
+
+if [[ -n ${MIRROR_SSH_KEY:-} ]]; then
+  umask 077
+  tmp=$(mktemp -d)
+  chmod 700 "$tmp"
+  key_file=$tmp/mirror_ssh_key
+  ssh_key=${MIRROR_SSH_KEY:-}
+  printf '%s' "$ssh_key" >"$key_file"
+  [[ $ssh_key == *$'\n' ]] || printf '\n' >>"$key_file"
+  chmod 600 "$key_file"
+  unset MIRROR_SSH_KEY ssh_key
+
+  printf -v GIT_SSH_COMMAND \
+    'ssh -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new' \
+    "$key_file"
+  export GIT_SSH_COMMAND
+fi
+
+refspecs=("HEAD:refs/heads/$branch")
+if [[ -n $tag ]]; then
+  refspecs+=("refs/tags/$tag:refs/tags/$tag")
+fi
+
+if ! git push --quiet --atomic "$remote" "${refspecs[@]}"; then
+  die "failed to mirror HEAD"
+fi
+
+printf 'mirror-push: pushed HEAD to branch %s%s\n' \
+  "$branch" "${tag:+ and tag $tag}"

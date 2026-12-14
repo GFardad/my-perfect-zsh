@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Build the Launchpad PPA source package for My Perfect ZSH.
+#
+# Produces a native 3.0 source package (.dsc, .tar.xz, .changes) in
+# ${PPA_OUTPUT:-dist/ppa}. Signing is gated on GPG_PRIVATE_KEY or a secret key
+# in the keyring; uploading is gated on LAUNCHPAD_PPA and requires dput.
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+OUTPUT=${PPA_OUTPUT:-$ROOT/dist/ppa}
+PPA=${LAUNCHPAD_PPA:-}
+KEY_ID=${GPG_KEY_ID:-}
+PRIVATE_KEY=${GPG_PRIVATE_KEY:-}
+
+PACKAGE='my-perfect-zsh'
+MAINTAINER='GFardad <GFardad@users.noreply.github.com>'
+UPSTREAM='https://github.com/GFardad/my-perfect-zsh'
+
+die() {
+  printf 'debian/ppa: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage: packaging/debian/ppa
+
+Build a native Debian source package in ${PPA_OUTPUT:-dist/ppa}.
+
+Environment:
+  PPA_OUTPUT        output directory (default: dist/ppa in the repository)
+  GPG_PRIVATE_KEY   armored secret key imported into the current GNUPGHOME
+  GPG_KEY_ID        key used for signing (default: the available secret key)
+  LAUNCHPAD_PPA     dput target; uploads the signed .changes when set
+EOF
+}
+
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  '') ;;
+  *)
+    die "unknown option: $1"
+    ;;
+esac
+
+command -v dpkg-source >/dev/null 2>&1 || die 'dpkg-source is not installed'
+command -v dpkg-genchanges >/dev/null 2>&1 ||
+  die 'dpkg-genchanges is not installed'
+genchanges_help=$(dpkg-genchanges --help 2>&1) ||
+  die 'cannot query dpkg-genchanges options'
+if [[ "$genchanges_help" != *'--build=source'* ]]; then
+  die 'dpkg-genchanges does not support source-only builds (-S)'
+fi
+
+version=$("$ROOT/packaging/version" get) || die 'cannot read the version'
+[[ -n "$version" ]] || die 'the version is empty'
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/my-perfect-zsh-ppa.XXXXXX") ||
+  die 'cannot create a temporary directory'
+trap 'rm -rf -- "$work"' EXIT
+
+source_dir="$work/$PACKAGE-$version"
+mkdir -p -- "$source_dir/debian/source" "$source_dir/packaging"
+install -m755 -- "$ROOT/packaging/my-perfect-zsh" \
+  "$source_dir/packaging/my-perfect-zsh"
+install -m644 -- "$ROOT/LICENSE" "$source_dir/LICENSE"
+
+changelog_date=$(LC_ALL=C date -R) || die 'cannot format the changelog date'
+cat >"$source_dir/debian/changelog" <<EOF
+$PACKAGE ($version) unstable; urgency=medium
+
+  * Native source package for the Launchpad PPA.
+
+ -- $MAINTAINER  $changelog_date
+EOF
+
+cat >"$source_dir/debian/control" <<EOF
+Source: $PACKAGE
+Section: shells
+Priority: optional
+Maintainer: $MAINTAINER
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: $UPSTREAM
+
+Package: $PACKAGE
+Architecture: all
+Depends: bash, git, zsh
+Description: bootstrap installer for the My Perfect ZSH configuration
+ Runs the tagged release installer after cloning it into the user's XDG data
+ directory. The configuration itself stays user-owned and self-updating.
+EOF
+
+printf '#!/usr/bin/make -f\n\n%%:\n\tdh $@\n' >"$source_dir/debian/rules"
+chmod 755 -- "$source_dir/debian/rules"
+printf '3.0 (native)\n' >"$source_dir/debian/source/format"
+cat >"$source_dir/debian/my-perfect-zsh.install" <<'EOF'
+packaging/my-perfect-zsh usr/bin/
+LICENSE usr/share/doc/my-perfect-zsh/copyright
+EOF
+
+{
+  cat <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: $PACKAGE
+Upstream-Contact: $MAINTAINER
+Source: $UPSTREAM
+
+Files: *
+Copyright: 2026 My Perfect ZSH contributors
+License: MIT
+EOF
+  sed 's/^/ /' "$ROOT/LICENSE"
+} >"$source_dir/debian/copyright"
+
+(
+  cd -- "$work" || exit 1
+  dpkg-source -b "$PACKAGE-$version"
+) || die 'dpkg-source failed'
+
+dsc="$work/${PACKAGE}_${version}.dsc"
+tarball="$work/${PACKAGE}_${version}.tar.xz"
+changes="$work/${PACKAGE}_${version}_source.changes"
+[[ -f "$dsc" ]] || die "dpkg-source did not create $dsc"
+[[ -f "$tarball" ]] || die "dpkg-source did not create $tarball"
+
+if [[ -n "$PRIVATE_KEY" ]]; then
+  command -v gpg >/dev/null 2>&1 ||
+    die 'GPG_PRIVATE_KEY is set but gpg is not installed'
+  printf '%s\n' "$PRIVATE_KEY" | gpg --batch --import >/dev/null 2>&1 ||
+    die 'gpg could not import GPG_PRIVATE_KEY'
+fi
+
+if [[ -z "$KEY_ID" ]] && command -v gpg >/dev/null 2>&1; then
+  secret_keys=$(gpg --batch --list-secret-keys --with-colons 2>/dev/null) ||
+    secret_keys=''
+  while IFS=: read -r record _ _ _ candidate _; do
+    if [[ "$record" == sec ]]; then
+      KEY_ID=$candidate
+      break
+    fi
+  done <<<"$secret_keys"
+fi
+
+signed_dsc=0
+if [[ -n "$KEY_ID" ]]; then
+  command -v gpg >/dev/null 2>&1 ||
+    die 'GPG_KEY_ID is set but gpg is not installed'
+  # Sign the .dsc BEFORE generating .changes: .changes records its checksum.
+  gpg --batch --yes --local-user "$KEY_ID" --clearsign \
+    --output "$work/dsc.signed" "$dsc" || die 'failed to sign the .dsc'
+  mv -- "$work/dsc.signed" "$dsc"
+  gpg --batch --verify "$dsc" >/dev/null 2>&1 ||
+    die 'failed to verify the .dsc signature'
+  signed_dsc=1
+fi
+
+(
+  cd -- "$source_dir" || exit 1
+  dpkg-genchanges -S >"$changes"
+) || die 'dpkg-genchanges -S failed'
+[[ -s "$changes" ]] || die 'dpkg-genchanges produced an empty .changes file'
+
+if ((signed_dsc)); then
+  gpg --batch --yes --local-user "$KEY_ID" --clearsign \
+    --output "$work/changes.signed" "$changes" ||
+    die 'failed to sign the .changes'
+  mv -- "$work/changes.signed" "$changes"
+  gpg --batch --verify "$changes" >/dev/null 2>&1 ||
+    die 'failed to verify the .changes signature'
+fi
+
+dsc_name=$(basename -- "$dsc")
+declared_checksum=$(awk -v name="$dsc_name" '
+  /^Checksums-Sha256:/ { section = 1; next }
+  /^Checksums-Sha1:/ { section = 0 }
+  section && $3 == name { print $1; exit }
+' "$changes")
+actual_checksum=$(sha256sum -- "$dsc" | cut -d' ' -f1)
+[[ -n "$declared_checksum" && "$declared_checksum" == "$actual_checksum" ]] ||
+  die "the .changes checksum for $dsc_name does not match the signed .dsc"
+
+mkdir -p -- "$OUTPUT"
+install -m644 -- "$dsc" "$tarball" "$changes" "$OUTPUT/"
+
+changes_name="${PACKAGE}_${version}_source.changes"
+if [[ -n "$PPA" ]]; then
+  command -v dput >/dev/null 2>&1 ||
+    die 'LAUNCHPAD_PPA is set but dput is not installed'
+  if ! grep -q '^-----BEGIN PGP SIGNED MESSAGE-----' "$changes"; then
+    die "LAUNCHPAD_PPA is set but $changes_name is not signed; set GPG_PRIVATE_KEY or GPG_KEY_ID"
+  fi
+  dput "$PPA" "$OUTPUT/$changes_name" ||
+    die "dput failed to upload to $PPA"
+else
+  printf 'debian/ppa: LAUNCHPAD_PPA is not set; skipping upload\n' >&2
+fi
+
+printf '%s\n' "$OUTPUT/$changes_name"

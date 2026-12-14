@@ -401,5 +401,90 @@ assert_eq '0' "$passthrough_rc" 'leading installer option passes through'
 assert_contains "$passthrough" 'Usage: installer' \
   'installer receives options without an install word'
 
+# Release signing: isolated GNUPGHOME, detached signatures, tamper detection.
+if command -v gpg >/dev/null 2>&1; then
+  sign_home="$tmp/sign-gnupg"
+  mkdir -p -- "$sign_home"
+  chmod 700 "$sign_home"
+  if GNUPGHOME="$sign_home" gpg --batch --passphrase '' \
+    --quick-gen-key 'MPZ Test <test@example.invalid>' ed25519 sign 0 \
+    >/dev/null 2>&1; then
+    sign_dir="$tmp/sign-files"
+    mkdir -p -- "$sign_dir"
+    printf 'artifact one\n' >"$sign_dir/one.tar.gz"
+    printf 'artifact two\n' >"$sign_dir/two.deb"
+    if (unset GPG_PRIVATE_KEY GPG_KEY_ID
+      GNUPGHOME="$sign_home" "$ROOT/packaging/sign" \
+        "$sign_dir/one.tar.gz" "$sign_dir/two.deb" >/dev/null 2>&1); then
+      pass 'sign creates detached signatures'
+    else
+      fail 'sign creates detached signatures'
+    fi
+    assert_file "$sign_dir/one.tar.gz.asc" 'sign writes the first .asc file'
+    assert_file "$sign_dir/two.deb.asc" 'sign writes the second .asc file'
+    if GNUPGHOME="$sign_home" gpg --batch --verify \
+      "$sign_dir/one.tar.gz.asc" "$sign_dir/one.tar.gz" >/dev/null 2>&1 &&
+      GNUPGHOME="$sign_home" gpg --batch --verify \
+        "$sign_dir/two.deb.asc" "$sign_dir/two.deb" >/dev/null 2>&1; then
+      pass 'sign signatures verify against their artifacts'
+    else
+      fail 'sign signatures verify against their artifacts'
+    fi
+    cp -- "$sign_dir/one.tar.gz" "$sign_dir/tampered.tar.gz"
+    printf 'tampered\n' >>"$sign_dir/tampered.tar.gz"
+    if GNUPGHOME="$sign_home" gpg --batch --verify \
+      "$sign_dir/one.tar.gz.asc" "$sign_dir/tampered.tar.gz" >/dev/null 2>&1; then
+      fail 'sign signature rejects a tampered artifact'
+    else
+      pass 'sign signature rejects a tampered artifact'
+    fi
+  else
+    fail 'sign test key generation'
+  fi
+else
+  pass 'signing skipped (gpg is unavailable)'
+fi
+
+# Mirror publication: atomic push of HEAD and the release tag to a bare remote.
+if command -v git >/dev/null 2>&1; then
+  mirror_dir="$tmp/mirror"
+  mirror_seed="$mirror_dir/seed"
+  mirror_remote="$mirror_dir/remote.git"
+  mkdir -p -- "$mirror_dir"
+  git init -q --bare "$mirror_remote"
+  git -c init.defaultBranch=main init -q "$mirror_seed"
+  printf 'release payload\n' >"$mirror_seed/README"
+  git -C "$mirror_seed" -c user.name=test -c user.email=test@example.invalid add -A
+  git -C "$mirror_seed" -c user.name=test -c user.email=test@example.invalid \
+    commit -q -m 'seed release'
+  git -C "$mirror_seed" -c user.name=test -c user.email=test@example.invalid \
+    tag -a v0.1.7 -m 'Release v0.1.7'
+  if (cd "$mirror_seed" && unset MIRROR_SSH_KEY MIRROR_BRANCH
+    MIRROR_REMOTE="$mirror_remote" MIRROR_TAG=v0.1.7 \
+      "$ROOT/packaging/mirror-push" >/dev/null 2>&1); then
+    pass 'mirror-push publishes the release'
+  else
+    fail 'mirror-push publishes the release'
+  fi
+  assert_eq "$(git -C "$mirror_seed" rev-parse HEAD)" \
+    "$(git -C "$mirror_remote" rev-parse refs/heads/main 2>/dev/null)" \
+    'mirror-push publishes main from HEAD'
+  assert_eq "$(git -C "$mirror_seed" rev-parse 'v0.1.7^{commit}')" \
+    "$(git -C "$mirror_remote" rev-parse 'refs/tags/v0.1.7^{commit}' 2>/dev/null)" \
+    'mirror-push publishes the release tag'
+  missing_remote_output=$(cd "$mirror_seed" && unset MIRROR_REMOTE &&
+    "$ROOT/packaging/mirror-push" 2>&1)
+  missing_remote_rc=$?
+  if ((missing_remote_rc != 0)); then
+    pass 'mirror-push requires MIRROR_REMOTE'
+  else
+    fail 'mirror-push requires MIRROR_REMOTE'
+  fi
+  assert_contains "$missing_remote_output" 'MIRROR_REMOTE' \
+    'mirror-push names MIRROR_REMOTE in the error'
+else
+  pass 'mirror-push skipped (git is unavailable)'
+fi
+
 print -r -- "packaging: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))
