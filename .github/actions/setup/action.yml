@@ -1,0 +1,53 @@
+name: Setup My Perfect ZSH
+description: Install zsh, ShellCheck, pinned deps.lock tools, linters, and vendored checkouts
+
+inputs:
+  pinned_tools:
+    description: Install the exact atuin, zoxide, and fzf versions from deps.lock
+    required: false
+    default: "true"
+  linters:
+    description: Install ruff and pyright
+    required: false
+    default: "true"
+  vendor:
+    description: Fetch and verify the vendored checkouts
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install system packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          zsh shellcheck git curl ca-certificates
+
+    - name: Install pinned tools
+      if: inputs.pinned_tools == 'true'
+      shell: bash
+      run: ./.github/scripts/install-pinned-tools.sh
+
+    - name: Install linters
+      if: inputs.linters == 'true'
+      shell: bash
+      run: |
+        python3 -m pip install --user --disable-pip-version-check \
+          ruff==0.17.3 pyright==1.1.414 ||
+          python3 -m pip install --user --break-system-packages \
+            --disable-pip-version-check ruff==0.17.3 pyright==1.1.414
+        printf '%s\n' "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Restore vendored checkouts
+      if: inputs.vendor == 'true'
+      uses: actions/cache@v4
+      with:
+        path: vendor
+        key: vendor-${{ runner.os }}-${{ hashFiles('deps.lock') }}
+
+    - name: Fetch vendored checkouts
+      if: inputs.vendor == 'true'
+      shell: bash
+      run: ./scripts/install --no-link --no-configure-atuin

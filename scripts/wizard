@@ -1396,8 +1396,12 @@ prepare_atuin_candidate() {
     fi
   done
 
-  if ! ATUIN_CONFIG_DIR="$ATUIN_WORK" atuin config check >/dev/null 2>&1; then
-    die 'the proposed Atuin configuration is invalid'
+  # config check arrived after the pinned 18.24.8; when the binary has it,
+  # require the candidate to pass. The get round-trip below always runs.
+  if ATUIN_CONFIG_DIR="$ATUIN_WORK" atuin config check --help >/dev/null 2>&1; then
+    if ! ATUIN_CONFIG_DIR="$ATUIN_WORK" atuin config check >/dev/null 2>&1; then
+      die 'the proposed Atuin configuration is invalid'
+    fi
   fi
 
   for index in "${!ATUIN_FIELDS[@]}"; do

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Static checks shared by tests/run and CI.
+#
+# Every tool is optional so a stripped-down machine can still run the suite;
+# CI installs shellcheck, ruff, and pyright explicitly.
+
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+
+"$ROOT/scripts/check-syntax.sh"
+
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck \
+    "$ROOT/scripts/install" \
+    "$ROOT/scripts/uninstall" \
+    "$ROOT/scripts/import-history" \
+    "$ROOT/scripts/wizard" \
+    "$ROOT/scripts/benchmark.sh" \
+    "$ROOT/scripts/check-syntax.sh" \
+    "$ROOT/scripts/lint" \
+    "$ROOT/.github/scripts/install-pinned-tools.sh" \
+    "$ROOT/tests/run"
+fi
+
+if command -v ruff >/dev/null 2>&1; then
+  ruff check "$ROOT/tests/pty_smoke.py"
+  ruff format --check "$ROOT/tests/pty_smoke.py"
+fi
+
+if command -v pyright >/dev/null 2>&1; then
+  pyright "$ROOT/tests/pty_smoke.py"
+fi

@@ -19,27 +19,7 @@ while (($#)); do
   shift
 done
 
-"$ROOT/scripts/check-syntax.sh"
-
-if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck \
-    "$ROOT/scripts/install" \
-    "$ROOT/scripts/uninstall" \
-    "$ROOT/scripts/import-history" \
-    "$ROOT/scripts/wizard" \
-    "$ROOT/scripts/benchmark.sh" \
-    "$ROOT/scripts/check-syntax.sh" \
-    "$ROOT/tests/run"
-fi
-
-if command -v ruff >/dev/null 2>&1; then
-  ruff check "$ROOT/tests/pty_smoke.py"
-  ruff format --check "$ROOT/tests/pty_smoke.py"
-fi
-
-if command -v pyright >/dev/null 2>&1; then
-  pyright "$ROOT/tests/pty_smoke.py"
-fi
+"$ROOT/scripts/lint"
 
 "$ROOT/tests/smoke.zsh"
 "$ROOT/tests/word-motion.zsh"

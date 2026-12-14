@@ -1,5 +1,7 @@
 # My Perfect ZSH
 
+![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg)
+
 A fast, coherent, publishable Zsh configuration built from pinned modules rather
 than a plugin framework.
 
@@ -298,6 +300,31 @@ report when the one-minute load average exceeds twice the CPU count, and it
 prints a note when the load exceeds the core count. `--ignore-load` forces a
 measurement anyway, and `MPZ_LOAD_REFUSE_FACTOR` / `MPZ_LOAD_WARN_FACTOR` change
 the limits. Any measured run also prints the load that produced the numbers.
+
+## Continuous integration and releases
+
+GitHub Actions runs on every push to `main`, every pull request, a weekly
+schedule, and manual dispatch:
+
+- `ci.yml` — static checks (`scripts/lint`), the full suite
+  (`tests/run --no-perf`), and a clean-HOME installer dry run.
+- `release.yml` — on a `v*` tag it re-runs the suite, then publishes a GitHub
+  Release with a source archive and a SHA-256 checksum.
+
+CI installs the exact versions pinned in `deps.lock` (atuin 18.24.8, zoxide
+0.10.0, fzf 0.75.0) from their release archives, verifies each archive by
+SHA-256, and refuses to continue if a binary reports a different version. That
+is why the version checks run green without `--allow-version-drift`. Vendored
+checkouts are cached by `deps.lock` and verified by commit. The same checks run
+locally:
+
+```sh
+./scripts/lint           # zsh -n, shellcheck, ruff, pyright
+./tests/run --no-perf    # everything CI runs
+```
+
+The suite targets Linux: the smoke tests invoke `/usr/bin/zsh` directly, so the
+pipeline runs on Ubuntu runners rather than macOS.
 
 ## Development
 
