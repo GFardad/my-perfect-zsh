@@ -1,0 +1,688 @@
+#!/usr/bin/env zsh
+# mpz - one command in front of My Perfect ZSH.
+#
+# A single entry point for install, update, check, the machine-local wizard,
+# uninstall, and the snapshot/restore system. Every action delegates to the
+# script that already owns it (scripts/installer, scripts/install, scripts/wizard,
+# scripts/uninstall); this file owns only argument routing, the snapshot store,
+# and the `mpz` command link.
+#
+# The snapshot store lives outside the repository, in XDG_STATE_HOME, so a user
+# who deletes the clone keeps their restore points.
+
+emulate -L zsh
+set -o err_exit
+set -o no_unset
+set -o pipe_fail
+
+PROGRAM=${0:t}
+ROOT=$(cd -- "${0:A:h:h}" && print -r -- "$(pwd -P)")
+
+INSTALLER="$ROOT/scripts/installer"
+INSTALL_SCRIPT="$ROOT/scripts/install"
+WIZARD_SCRIPT="$ROOT/scripts/wizard"
+UNINSTALL_SCRIPT="$ROOT/scripts/uninstall"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/my-perfect-zsh"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/my-perfect-zsh"
+SNAPSHOT_ROOT="$STATE_ROOT/snapshots"
+COMMAND_LINK="$HOME/.local/bin/mpz"
+
+typeset -g LABEL=''
+typeset -g WITH_ATUIN_DB=0
+typeset -g ALLOW_DRIFT=0
+
+# --- Output ----------------------------------------------------------------
+# Colour only when stdout is a terminal, so scripted sessions keep plain text.
+
+c() {
+  [[ -t 1 ]] || return 0
+  case "$1" in
+    reset) printf '\033[0m' ;;
+    bold) printf '\033[1m' ;;
+    cyan) printf '\033[36m' ;;
+    green) printf '\033[32m' ;;
+    yellow) printf '\033[33m' ;;
+    red) printf '\033[31m' ;;
+  esac
+}
+
+log() { printf '%s%s:%s %s\n' "$(c bold)" "$PROGRAM" "$(c reset)" "$*"; }
+info() { printf '%s%s:%s %s\n' "$(c cyan)" "$PROGRAM" "$(c reset)" "$*"; }
+ok() { printf '%s%s:%s %s\n' "$(c green)" "$PROGRAM" "$(c reset)" "$*"; }
+warn() { printf '%s%s: warning:%s %s\n' "$(c yellow)" "$PROGRAM" "$(c reset)" "$*" >&2; }
+die() { printf '%s%s: error:%s %s\n' "$(c red)" "$PROGRAM" "$(c reset)" "$*" >&2; exit 1; }
+
+require_root() { [[ -d "$ROOT/modules" ]] || die "this is not a My Perfect ZSH repository: $ROOT"; }
+require_script() { [[ -r "$1" ]] || die "missing $1"; }
+
+# The roots a restore may write to: HOME and the XDG directories the shell
+# runtime reads. A path is owned when it sits inside one of them.
+path_is_owned() {
+  local path="$1" root
+  for root in \
+    "$HOME" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}" \
+    "${XDG_STATE_HOME:-$HOME/.local/state}" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}" \
+    "${XDG_CACHE_HOME:-$HOME/.cache}"; do
+    [[ "$path" == "$root" || "$path" == "$root"/* ]] && return 0
+  done
+  return 1
+}
+
+# --- Snapshot store --------------------------------------------------------
+# A snapshot is a directory holding one manifest and a files/ tree that mirrors
+# the captured destinations. The manifest is TSV: a meta header, one line per
+# captured file, and one line per captured directory tree (which restore prunes,
+# so files created after the snapshot do not survive a revert).
+
+manual() {
+  cat <<'EOF'
+Usage: mpz <command> [options]
+
+Commands:
+  install          run the full installer (packages, vendored pins, Atuin, relink)
+  update           refresh vendored plugins to deps.lock and reapply the Atuin policy
+  check            verify vendor commits and tested tool versions
+  plan             show the read-only recommended setup plan
+  uninstall        restore the startup files this repository replaced
+  tui              machine-local wizard (history size, prompt, suggestion colour)
+  snapshot         capture current state as a restore point
+  restore list     list restore points
+  restore show ID  show what a restore point would change
+  restore ID       restore a point (latest restores the newest)
+  status           links, repository HEAD, tool drift, restore points
+  link-command     create ~/.local/bin/mpz (the installer does this)
+  unlink-command  remove ~/.local/bin/mpz if it is this repository's link
+
+Options:
+  --label TEXT     label for `snapshot`
+  --with-atuin-db  include the Atuin database (opt-in: it is data, not configuration)
+  --allow-drift    accept tool versions newer or older than deps.lock
+  -h, --help       this help
+EOF
+}
+
+# Snapshot target: name|relative path under files/, and its absolute destination
+# in the user's home. Startup files and the prompt config are always captured;
+# they are what a revert has to put back.
+snapshot_files() {
+  print -r -- "$HOME/.zshrc|shell/.zshrc"
+  print -r -- "$HOME/.zshenv|shell/.zshenv"
+  print -r -- "$HOME/.p10k.zsh|shell/.p10k.zsh"
+  # The runtime reads the history file from XDG_STATE_HOME, not from a fixed
+  # path, so the snapshot has to look where the shell actually writes.
+  print -r -- "${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history|history"
+}
+
+# Snapshot target directory: relative root|absolute destination. Captured
+# recursively; restore prunes files that were not in the snapshot.
+snapshot_trees() {
+  print -r -- "atuin-config|${XDG_CONFIG_HOME:-$HOME/.config}/atuin"
+  print -r -- "local|$CONFIG_DIR"
+  if (( WITH_ATUIN_DB )); then
+    print -r -- "atuin-db|${XDG_DATA_HOME:-$HOME/.local/share}/atuin"
+  fi
+  return 0
+}
+
+new_snapshot_id() {
+  local base label candidate suffix=0
+  base=$(date +%Y%m%d-%H%M%S)
+  label=${LABEL//[^A-Za-z0-9._-]/-}
+  candidate="$base${label:+-$label}"
+  # Two snapshots in the same second must not collide, so the suffix keeps
+  # every restore point addressable by its own id.
+  while [[ -e "$SNAPSHOT_ROOT/$candidate" ]]; do
+    (( suffix >= 1000 )) && die 'cannot find a free snapshot name'
+    # `(( suffix++ ))` returns the OLD value, so it evaluates to 0 (false) on
+    # the first pass and err_exit would abort the script there.
+    (( suffix = suffix + 1 ))
+    candidate="$base${label:+-$label}-$suffix"
+  done
+  print -r -- "$candidate"
+}
+
+create_snapshot() {
+  require_root
+  mkdir -p "$SNAPSHOT_ROOT"
+  chmod 700 "$STATE_ROOT" "$SNAPSHOT_ROOT"
+
+  local id dest manifest rel destpath mode sum usage
+  id=$(new_snapshot_id)
+  dest="$SNAPSHOT_ROOT/$id"
+  [[ -e "$dest" ]] && die "snapshot $id already exists"
+  mkdir -p "$dest/files"
+  chmod 700 "$dest"
+  manifest="$dest/manifest"
+
+  printf 'meta\tcreated\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" > "$manifest"
+  printf 'meta\trepo_head\t%s\n' "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || print -r -- unknown)" >> "$manifest"
+  printf 'meta\tlabel\t%s\n' "${LABEL:-snapshot}" >> "$manifest"
+
+  local line name
+  while IFS='|' read -r name rel; do
+    destpath="$name"
+    [[ -e "$destpath" || -L "$destpath" ]] || continue
+    if [[ -d "$destpath" ]]; then
+      continue
+    fi
+    # Dereference symlinks: a restore point holds real content, never a link
+    # back into the repository being uninstalled.
+    mkdir -p "$dest/files/${rel:h}"
+    cp -L -p -- "$destpath" "$dest/files/$rel" || warn "could not capture $destpath"
+    mode=$(stat -c '%a' "$destpath")
+    sum=$(sha256sum < "$dest/files/$rel")
+    printf 'file\t%s\t%s\t%s\t%s\n' "$rel" "$destpath" "$mode" "${sum%% *}" >> "$manifest"
+  done < <(snapshot_files)
+
+  local tree_rel tree_dest found
+  while IFS='|' read -r tree_rel tree_dest; do
+    [[ -d "$tree_dest" ]] || continue
+    mkdir -p "$dest/files/$tree_rel"
+    while IFS= read -r -d '' found; do
+      rel="${found#"$tree_dest"/}"
+      mkdir -p "$dest/files/$tree_rel/${rel:h}"
+      cp -p -- "$found" "$dest/files/$tree_rel/$rel" || warn "could not capture $found"
+      mode=$(stat -c '%a' "$found")
+      sum=$(sha256sum < "$dest/files/$tree_rel/$rel")
+      printf 'file\t%s\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$mode" "${sum%% *}" >> "$manifest"
+    done < <(find "$tree_dest" -type f -print0 | sort -z)
+    printf 'tree\t%s\t%s\n' "$tree_rel" "$tree_dest" >> "$manifest"
+  done < <(snapshot_trees)
+
+  chmod 700 "$manifest"
+  usage=$(du -sh "$dest" 2>/dev/null)
+  # The id goes to stdout so callers can capture it; every human-readable
+  # message goes to stderr so `id=$(create_snapshot)` stays clean.
+  ok "snapshot $id (${usage%%[[:space:]]*})" >&2
+  log "restore with: $PROGRAM restore $id" >&2
+  print -r -- "$id"
+  # The capture loops end on a failed read, which is the normal end of input.
+  # Without this the function's status is non-zero and `set -o err_exit`
+  # aborts the caller even though the snapshot was written.
+  return 0
+}
+
+snapshot_size() { du -sh "$1" 2>/dev/null | cut -f1; }
+
+snapshot_field() {
+  local dir="$1" key="$2" line rest
+  while IFS= read -r line; do
+    # A literal tab, not the two characters \t: zsh does not expand \t inside
+    # a [[ ]] pattern.
+    [[ "$line" == "meta"$'\t'"$key"$'\t'* ]] || continue
+    rest="${line#*$'\t'$key$'\t'}"
+    print -r -- "$rest"
+    return 0
+  done < "$dir/manifest"
+  return 1
+}
+
+snapshot_file_entries() {
+  local dir="$1"
+  [[ -r "$dir/manifest" ]] || return 0
+  awk -F'\t' '$1 == "file" { print $2 "\t" $3 "\t" $4 "\t" $5 }' "$dir/manifest"
+}
+
+snapshot_tree_entries() {
+  local dir="$1"
+  [[ -r "$dir/manifest" ]] || return 0
+  awk -F'\t' '$1 == "tree" { print $2 "\t" $3 }' "$dir/manifest"
+}
+
+cmd_snapshot() {
+  # The guard is a separate statement: `(( $# )) && die` would make the
+  # function's status non-zero when there are no arguments, and err_exit
+  # would abort the script after a successful snapshot.
+  if (($#)); then
+    die "snapshot takes no positional arguments (got '$1')"
+  fi
+  create_snapshot >/dev/null
+  return 0
+}
+
+cmd_restore() {
+  local sub="${1:-list}"
+  case "$sub" in
+    list|ls) shift; cmd_restore_list "$@" ;;
+    show) shift; (($#)) || die "restore show needs a snapshot id"; cmd_restore_show "$1" ;;
+    -h|--help|help) manual ;;
+    *) restore_by_id "$sub" ;;
+  esac
+}
+
+cmd_restore_list() {
+  if [[ ! -d "$SNAPSHOT_ROOT" ]]; then
+    info 'no restore points yet'
+    log "create one with: $PROGRAM snapshot"
+    return 0
+  fi
+  local dir id label created size marker newest=''
+  local -a lines=()
+  # The glob sorts ascending, so the last directory is the newest point.
+  for dir in "$SNAPSHOT_ROOT"/*(/N); do
+    [[ -r "$dir/manifest" ]] || continue
+    id=${dir:t}
+    label=$(snapshot_field "$dir" label) || label='?'
+    created=$(snapshot_field "$dir" created) || created='?'
+    size=$(snapshot_size "$dir")
+    newest="$id"
+    lines+=("$id"$'\t'"$created"$'\t'"$size"$'\t'"$label")
+  done
+  (( ${#lines} )) || { info 'no restore points yet'; return 0; }
+  printf '%s%s: restore points%s\n' "$(c bold)" "$PROGRAM" "$(c reset)"
+  local line fields
+  for line in "${lines[@]}"; do
+    fields=("${(@ps.\t.)line}")
+    marker='  '
+    [[ "$fields[1]" == "$newest" ]] && marker="$(c cyan)>$(c reset) "
+    printf '%s%-30s %s  %6s  %s\n' "$marker" "$fields[1]" "$fields[2]" "$fields[3]" "${fields[4]}"
+  done
+  if [[ -n "$newest" ]]; then
+    printf '\n%s: restore latest applies the newest point (%s)\n' "$PROGRAM" "$newest"
+  fi
+  printf '%s: restore show <id> for the exact changes\n' "$PROGRAM"
+}
+
+cmd_restore_show() {
+  local id="$1" dir
+  dir=$(resolve_snapshot_dir "$id")
+  local line rel dest mode sum current note label created
+  printf '%s%s: snapshot %s%s\n' "$(c bold)" "$PROGRAM" "$dir:t" "$(c reset)"
+  label=$(snapshot_field "$dir" label) || label='?'
+  created=$(snapshot_field "$dir" created) || created='?'
+  printf 'created: %s\nlabel:   %s\n\n' "$created" "$label"
+  printf 'would write:\n'
+  while IFS=$'\t' read -r rel dest mode sum; do
+    note=''
+    if [[ -L "$dest" ]]; then
+      note=' (currently a symlink to '"$(readlink "$dest")"')'
+    elif [[ -e "$dest" ]]; then
+      local actual
+      actual=$(sha256sum < "$dest" 2>/dev/null)
+      actual=${actual%% *}
+      if [[ "$actual" == "$sum" ]]; then
+        note=' (already identical)'
+      else
+        note=' (differs)'
+      fi
+      unset actual
+    else
+      note=' (does not exist yet)'
+    fi
+    printf '  %s%s%s\n' "$dest" "$note"
+  done < <(snapshot_file_entries "$dir")
+  local tree_rel tree_dest count
+  printf '\nprunes (files created after this point are removed):\n'
+  while IFS=$'\t' read -r tree_rel tree_dest; do
+    count=$(awk -F'\t' -v r="$tree_rel/" '$1 == "file" && index($2, r) == 1 { n++ } END { print n + 0 }' "$dir/manifest")
+    printf '  %s (%s files)\n' "$tree_dest" "$count"
+  done < <(snapshot_tree_entries "$dir")
+  printf '\n%s: restore %s applies it (after snapshotting the current state)\n' "$PROGRAM" "$dir:t"
+}
+
+resolve_snapshot_dir() {
+  local id="${1:-latest}"
+  if [[ "$id" == latest ]]; then
+    local dir found=''
+    for dir in "$SNAPSHOT_ROOT"/*(/N); do
+      [[ -r "$dir/manifest" ]] || continue
+      found="$dir"
+    done
+    [[ -n "$found" ]] || die "no restore points exist; run: $PROGRAM snapshot"
+    print -r -- "$found"
+    return 0
+  fi
+  local candidate="$SNAPSHOT_ROOT/$id"
+  [[ "$id" == */* ]] && die "invalid snapshot id '$id'"
+  [[ -d "$candidate" && -r "$candidate/manifest" ]] || die "no such restore point '$id'; list them with: $PROGRAM restore list"
+  print -r -- "$candidate"
+}
+
+restore_by_id() {
+  local dir="$1"
+  dir=$(resolve_snapshot_dir "$dir")
+  local id=${dir:t}
+
+  # Every restore snapshot first: reverting is itself recoverable.
+  LABEL="auto-before-restore-of-$id"
+  local guard
+  guard=$(create_snapshot) || die 'the pre-restore snapshot failed; nothing was changed'
+  ok "current state saved as restore point $guard"
+
+  # A restore may only write inside the directories the shell configuration
+  # actually owns: HOME, and the XDG roots the runtime reads. Anything else is
+  # a manifest this program did not write.
+  local rel dest mode sum tmpdest parent
+  while IFS=$'\t' read -r rel dest mode sum; do
+    parent="${dest:h}"
+    if ! path_is_owned "$dest"; then
+      die "refusing to write outside the managed roots: $dest"
+    fi
+    mkdir -p "$parent"
+    tmpdest=$(mktemp "$parent/.mpz-restore.XXXXXX")
+    cp -p -- "$dir/files/$rel" "$tmpdest"
+    chmod "$mode" "$tmpdest"
+    mv -fT -- "$tmpdest" "$dest"
+  done < <(snapshot_file_entries "$dir")
+
+  # Prune files the snapshot did not know about, so a revert is a real revert.
+  local tree_rel tree_dest found
+  local -A keep=()
+  while IFS=$'\t' read -r tree_rel tree_dest; do
+    [[ -d "$tree_dest" ]] || continue
+    path_is_owned "$tree_dest" || continue
+    keep=()
+    while IFS=$'\t' read -r rel dest mode sum; do
+      [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
+    done < <(snapshot_file_entries "$dir")
+    while IFS= read -r -d '' found; do
+      [[ -n "${keep[$found]:-}" ]] || {
+        rm -f -- "$found"
+        log "removed $found (created after this snapshot)"
+      }
+    done < <(find "$tree_dest" -type f -print0)
+  done < <(snapshot_tree_entries "$dir")
+
+  ok "restored snapshot $id"
+  log 'a new shell picks it up: exec zsh'
+  log 'roll forward again with: '"$PROGRAM"' restore latest'
+}
+
+# --- Commands --------------------------------------------------------------
+
+cmd_install() { require_root; require_script "$INSTALLER"; exec "$INSTALLER" "$@"; }
+
+cmd_update() {
+  require_root
+  require_script "$INSTALL_SCRIPT"
+  local -a args=()
+  if (( ALLOW_DRIFT )); then
+    args+=(--allow-version-drift)
+  fi
+  if (($#)); then
+    args+=("$@")
+  fi
+  exec "$INSTALL_SCRIPT" "${args[@]}"
+}
+
+cmd_check() {
+  require_root
+  require_script "$INSTALL_SCRIPT"
+  local -a args=(--check)
+  if (( ALLOW_DRIFT )); then
+    args+=(--allow-version-drift)
+  fi
+  exec "$INSTALL_SCRIPT" "${args[@]}"
+}
+
+# Read-only onboarding summary. This initial contract deliberately reports the
+# Zsh-owned baseline only; optional desktop integrations are not applied here.
+read_os_release() {
+  local file key value id='' name=''
+  if [[ -n "${1:-}" ]]; then
+    [[ -r "$1" ]] || die "cannot read os-release fixture: $1"
+    file="$1"
+    while IFS='=' read -r key value; do
+      value=${value#\"}; value=${value%\"}
+      case "$key" in
+        ID) id="$value" ;;
+        PRETTY_NAME) name="$value" ;;
+      esac
+    done < "$file"
+  else
+    for file in /etc/os-release /usr/lib/os-release; do
+      [[ -r "$file" ]] || continue
+      while IFS='=' read -r key value; do
+        # Treat os-release as data. Never source or eval a system file.
+        value=${value#\"}; value=${value%\"}
+        case "$key" in
+          ID) id="$value" ;;
+          PRETTY_NAME) name="$value" ;;
+        esac
+      done < "$file"
+      break
+    done
+  fi
+  if [[ -z "$id" ]]; then
+    case "$(uname -s 2>/dev/null || print -r -- unknown)" in
+      Darwin) id=macos; name='macOS' ;;
+      FreeBSD) id=freebsd; name='FreeBSD' ;;
+      OpenBSD) id=openbsd; name='OpenBSD' ;;
+      *) id=unknown; name='Unknown operating system' ;;
+    esac
+  fi
+  print -r -- "$id|${name:-$id}"
+}
+
+package_manager_for_os() {
+  case "$1" in
+    arch|manjaro|endeavouros|garuda|artix) print -r -- pacman ;;
+    debian|ubuntu|linuxmint|pop|devuan|raspbian|kali|zorin|elementary) print -r -- apt ;;
+    fedora|rhel|centos|rocky|almalinux|nobara) print -r -- dnf ;;
+    opensuse*|sles) print -r -- zypper ;;
+    alpine) print -r -- apk ;;
+    void) print -r -- xbps ;;
+    macos) print -r -- brew ;;
+    freebsd) print -r -- pkg ;;
+    *) print -r -- unsupported ;;
+  esac
+}
+
+packages_for_manager() {
+  case "$1" in
+    pacman) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
+    apt|dnf) print -r -- 'zsh git atuin zoxide fzf bat eza fd-find ripgrep thefuck curl' ;;
+    zypper) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
+    apk) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep curl' ;;
+    xbps|pkg|brew) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
+    *) print -r -- '' ;;
+  esac
+}
+
+startup_path_state() {
+  local name="$1" path="$HOME/$1" target="$ROOT/$1"
+  if [[ -L "$path" ]]; then
+    local linked
+    linked=$(readlink -- "$path")
+    if [[ "$linked" == "$target" ]]; then
+      print -r -- "$name: already linked to this repository"
+    else
+      print -r -- "$name: existing symlink requires backup and consent"
+    fi
+  elif [[ -f "$path" ]]; then
+    print -r -- "$name: regular file requires backup and migration choice"
+  elif [[ -e "$path" ]]; then
+    if [[ -d "$path" ]]; then
+      print -r -- "$name: BLOCKED, path is a directory"
+    else
+      print -r -- "$name: BLOCKED, path is not a regular file"
+    fi
+  else
+    print -r -- "$name: absent, link can be created"
+  fi
+}
+
+cmd_plan() {
+  (($# == 0)) || die 'plan takes no arguments'
+  local os os_id os_name package_manager packages migration='decision required'
+  if [[ -n "${MPZ_OS_RELEASE:-}" ]]; then
+    os=$(read_os_release "$MPZ_OS_RELEASE")
+  else
+    os=$(read_os_release)
+  fi
+  os_id=${os%%|*}
+  os_name=${os#*|}
+  package_manager=$(package_manager_for_os "$os_id")
+  packages=$(packages_for_manager "$package_manager")
+
+  printf '%sRecommended baseline%s\n' "$(c bold)" "$(c reset)"
+  printf 'Current system: %s (%s)\n' "$os_name" "$os_id"
+  printf 'Package manager: %s\n' "$package_manager"
+  printf '  Required: zsh, git\n'
+  printf '  Recommended: atuin, zoxide, fzf\n'
+  printf '  Optional: bat, eza, fd, ripgrep, thefuck\n'
+  printf '  Optional integrations are not installed by this Zsh setup: Kitty, Hyprland\n'
+  if [[ "$package_manager" == unsupported ]]; then
+    printf 'System packages: unavailable; install required tools manually\n'
+  else
+    printf 'System packages: %s\n' "$packages"
+  fi
+
+  if [[ -e "$HOME/.zshrc" || -L "$HOME/.zshrc" ]]; then
+    if [[ -L "$HOME/.zshrc" && "$(readlink -- "$HOME/.zshrc")" == "$ROOT/.zshrc" ]]; then
+      migration='already linked to this repository'
+    else
+      migration='decision required: choose replace, migrate selected settings, or keep'
+    fi
+  else
+    migration='fresh install: create managed startup links'
+  fi
+  printf 'Startup migration: %s\n' "$migration"
+  printf '  replace: back up existing startup files and link MPZ runtime files\n'
+  printf '  replace-plus-keys: also migrate recognized bindkey lines\n'
+  printf '  replace-plus-all: also migrate recognized aliases, exports, and options\n'
+  printf '  keep: preserve existing startup files and only install dependencies\n'
+  printf 'Startup path preflight:\n'
+  startup_path_state .zshrc
+  startup_path_state .zshenv
+  printf 'Managed configuration root: %s\n' "$CONFIG_DIR"
+  printf 'Actions not performed: package install, vendor fetch, Atuin configuration, startup links\n'
+  printf 'External actions: none (plan is read-only)\n'
+  printf 'Status: no changes made\n'
+}
+
+cmd_uninstall() { require_root; require_script "$UNINSTALL_SCRIPT"; exec "$UNINSTALL_SCRIPT" "$@"; }
+
+cmd_tui() {
+  require_root
+  require_script "$WIZARD_SCRIPT"
+  # scripts/wizard is bash; run it through its own shebang rather than zsh.
+  exec "$WIZARD_SCRIPT" --config "$CONFIG_DIR" --tui "$@"
+}
+
+link_target() {
+  local resolved
+  resolved=$(readlink -f -- "$COMMAND_LINK" 2>/dev/null) || return 1
+  [[ "$resolved" == "$ROOT/scripts/mpz" ]]
+}
+
+cmd_link_command() {
+  if link_target; then
+    ok "$COMMAND_LINK already links to this repository"
+    return 0
+  fi
+  if [[ -e "$COMMAND_LINK" || -L "$COMMAND_LINK" ]]; then
+    if [[ -L "$COMMAND_LINK" ]]; then
+      warn "replacing an existing symlink: $COMMAND_LINK -> $(readlink "$COMMAND_LINK")"
+    else
+      die "$COMMAND_LINK exists and is not a symlink; move it and rerun"
+    fi
+  fi
+  mkdir -p "${COMMAND_LINK:h}"
+  local tmp
+  tmp=$(mktemp -u "$COMMAND_LINK.mpz.XXXXXX")
+  ln -s -- "$ROOT/scripts/mpz" "$tmp" && mv -fT -- "$tmp" "$COMMAND_LINK"
+  ok "created $COMMAND_LINK -> $ROOT/scripts/mpz"
+}
+
+cmd_unlink_command() {
+  if [[ ! -e "$COMMAND_LINK" && ! -L "$COMMAND_LINK" ]]; then
+    return 0
+  fi
+  if link_target; then
+    rm -f -- "$COMMAND_LINK"
+    ok "removed $COMMAND_LINK"
+  else
+    warn "$COMMAND_LINK is not this repository's link; leaving it unchanged"
+  fi
+}
+
+cmd_status() {
+  local head resolved points='0'
+  head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || print -r -- '?')
+  printf '%s%s: status%s\n' "$(c bold)" "$PROGRAM" "$(c reset)"
+  local name value linknote
+  for name in .zshrc .zshenv; do
+    value="$HOME/$name"
+    if [[ -L "$value" ]]; then
+      resolved=$(readlink -- "$value")
+      linknote="symlink -> $resolved"
+      [[ "$resolved" == "$ROOT/$name" ]] || linknote="$linknote (not this repository)"
+    elif [[ -e "$value" ]]; then
+      linknote='regular file'
+    else
+      linknote='absent'
+    fi
+    printf '  %-12s %s\n' "$name" "$linknote"
+  done
+  printf '  %-12s %s\n' repository "$ROOT @ $head"
+  if link_target; then
+    printf '  %-12s %s\n' command "$COMMAND_LINK"
+  else
+    printf '  %-12s %s (run: %s link-command)\n' command 'not linked' "$PROGRAM"
+  fi
+  if [[ -d "$SNAPSHOT_ROOT" ]]; then
+    # The manifest lives inside each restore point, so the count has to look
+    # one level deeper than the snapshot directories themselves.
+    points=$(find "$SNAPSHOT_ROOT" -mindepth 2 -maxdepth 2 -name 'manifest' | wc -l)
+  fi
+  printf '  %-12s %s\n' snapshots "$points ($SNAPSHOT_ROOT)"
+  printf '  %-12s %s\n' managed "$CONFIG_DIR"
+  local drifty
+  drifty=$("$INSTALL_SCRIPT" --check 2>&1 | grep -c 'differs from tested') || true
+  if (( drifty )); then
+    printf '  %-12s %s\n' tools "$drifty tool(s) differ from deps.lock (mpz check)"
+  else
+    printf '  %-12s %s\n' tools 'match deps.lock'
+  fi
+}
+
+usage() { manual; }
+
+main() {
+  local command="${1:-}"
+  (($#)) && shift
+  case "$command" in
+    install) cmd_install "$@" ;;
+    update) cmd_update "$@" ;;
+    check) cmd_check "$@" ;;
+    plan) cmd_plan "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    tui|wizard) cmd_tui "$@" ;;
+    snapshot) cmd_snapshot "$@" ;;
+    restore) cmd_restore "$@" ;;
+    status) cmd_status "$@" ;;
+    link-command) cmd_link_command "$@" ;;
+    unlink-command) cmd_unlink_command "$@" ;;
+    -h|--help|help)
+      manual
+      return 0
+      ;;
+    '')
+      manual
+      cmd_status
+      return 0
+      ;;
+    *) die "unknown command '$command'; try: $PROGRAM --help" ;;
+  esac
+}
+
+# Shared options may appear before or after the command name, so they are
+# stripped from the whole argument list first and the command is what remains.
+typeset -a REST=()
+while (($#)); do
+  case "$1" in
+    --label)
+      (($# >= 2)) || die '--label needs text'
+      LABEL="$2"; shift 2 ;;
+    --label=*) LABEL=${1#*=}; shift ;;
+    --with-atuin-db) WITH_ATUIN_DB=1; shift ;;
+    --allow-drift) ALLOW_DRIFT=1; shift ;;
+    *) REST+=("$1"); shift ;;
+  esac
+done
+
+main "${REST[@]}"

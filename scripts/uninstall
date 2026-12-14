@@ -78,5 +78,23 @@ restore_startup_file() {
 restore_startup_file '.zshrc' "$ROOT/.zshrc"
 restore_startup_file '.zshenv' "$ROOT/.zshenv"
 
+# The mpz command is this repository's own entry point, so it goes away with
+# the install. A link that points somewhere else is left alone.
+remove_command_link() {
+  local current="$HOME/.local/bin/mpz"
+  local target="$ROOT/scripts/mpz"
+
+  [[ -L "$current" ]] || return 0
+  if [[ "$(readlink "$current")" != "$target" ]]; then
+    printf 'uninstall: %s points elsewhere; leaving it unchanged\n' "$current" >&2
+    return 0
+  fi
+  rm -f -- "$current"
+  printf 'uninstall: removed %s\n' "$current"
+}
+
+remove_command_link
+
 printf 'uninstall: vendor, local configuration, and history were preserved\n'
+printf 'uninstall: restore points remain under %s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/my-perfect-zsh/snapshots"
 exit "$STATUS"
