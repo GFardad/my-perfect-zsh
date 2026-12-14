@@ -290,3 +290,4 @@ for keymap in emacs viins vicmd; do
 done
 
 print -r -- "universal-installer: ${PASSED} passed, ${FAILED} failed"
+((FAILED == 0))

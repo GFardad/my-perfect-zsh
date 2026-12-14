@@ -550,21 +550,21 @@ report_reserved_clashes() {
 # keys.zsh rather than derived from a live keymap, which would also contain
 # every stock Zsh default and discard nearly all of the user's bindings.
 # Derived strictly from modules/keys.zsh:
-#   _mpz_bind_all '\ec' '^I' '^R' '^T' '^[[A'     -> all three keymaps
+#   _mpz_bind_all '\ec' '^I' '^R' '^T' '^[[A' '^[[B' -> all three keymaps
 #   '^?'                                            -> all three keymaps
 #   '/'  (bindkey -M vicmd '/')                     -> vicmd only
 #   '^H' and the CSI word-motion/edit keys         -> emacs only
 RESERVED_BY_KEYMAP_emacs=(
-  '\ec' '^I' '^R' '^T' '^[[A' '\?' '^H'
+  '\ec' '^I' '^R' '^T' '^[[A' '^[[B' '\?' '^H'
   '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C' '^[[1;3D' '^[[1;3C'
   '^[[3;5~' '^[[3~' '^[[H' '^[[F'
 )
 RESERVED_BY_KEYMAP_viins=(
-  '\ec' '^I' '^R' '^T' '^[[A' '\?'
+  '\ec' '^I' '^R' '^T' '^[[A' '^[[B' '\?'
   '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C'
 )
 RESERVED_BY_KEYMAP_vicmd=(
-  '\ec' '^I' '^R' '^T' '^[[A' '\?' '/'
+  '\ec' '^I' '^R' '^T' '^[[A' '^[[B' '\?' '/'
   '^[[1;5D' '^[[1;5C' '^[[5D' '^[[5C'
 )
 

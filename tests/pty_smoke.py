@@ -68,6 +68,31 @@ def drain(fd: int, output: bytearray, duration: float = 0.25) -> None:
         output.extend(chunk)
 
 
+def terminate(pid: int, grace: float = 2.0) -> None:
+    """Interactive shells ignore SIGTERM, so escalate to SIGKILL."""
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        try:
+            waited_pid, _status = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if waited_pid == pid:
+            return
+        time.sleep(0.05)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except ChildProcessError:
+        pass
+
+
 def wait_for_file(path: pathlib.Path, needle: bytes, timeout: float = 5.0) -> bytes:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -392,14 +417,7 @@ print -r -- PTY_PROBE_READY
                     break
                 drain(fd, output, 0.05)
             if pid:
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    os.waitpid(pid, 0)
-                except ChildProcessError:
-                    pass
+                terminate(pid)
                 pid = 0
                 raise PtyFailure("interactive shell did not exit")
         except PtyFailure as error:
@@ -408,14 +426,7 @@ print -r -- PTY_PROBE_READY
             ) from error
         finally:
             if pid:
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    os.waitpid(pid, 0)
-                except ChildProcessError:
-                    pass
+                terminate(pid)
             try:
                 os.close(fd)
             except OSError:
