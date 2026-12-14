@@ -814,6 +814,10 @@ link_command() {
 # offers to run it; the wizard itself owns validation and preview.
 run_configuration_wizard() {
   (( NON_INTERACTIVE )) && return 0
+  if (( ASSUME_YES )); then
+    info '--yes; skipping the interactive configuration wizard'
+    return 0
+  fi
 
   local answer=''
   printf '%s: configure machine-local settings now (history size, prompt, suggestion colour)? [y/N] ' "$PROGRAM"
@@ -834,9 +838,13 @@ run_configuration_wizard() {
 
 # --- Migration menu ---------------------------------------------------------
 choose_migration() {
-  if (( NON_INTERACTIVE )); then
+  if (( NON_INTERACTIVE || ASSUME_YES )); then
     MIGRATION="${MIGRATION:-replace}"
-    info "non-interactive run; migration = $(migration_label)"
+    if (( ASSUME_YES )); then
+      info "--yes; migration = $(migration_label)"
+    else
+      info "non-interactive run; migration = $(migration_label)"
+    fi
     return 0
   fi
 

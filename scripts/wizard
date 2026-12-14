@@ -1270,7 +1270,13 @@ validate_runtime() {
   ln -s "$ROOT/.zshenv" "$zdotdir/.zshenv" || die "could not link the runtime environment file"
 
   errors_file="$TEMP_DIR/runtime.stderr"
-  output=$(env HOME="$home" \
+  output=$(env \
+    -u ATUIN_CONFIG_DIR \
+    -u ATUIN_SESSION \
+    -u ATUIN_HISTORY_ID \
+    -u ATUIN_SHLVL \
+    -u ATUIN_TMUX_POPUP \
+    HOME="$home" \
     XDG_CONFIG_HOME="$config" \
     XDG_CACHE_HOME="$cache" \
     XDG_STATE_HOME="$state" \

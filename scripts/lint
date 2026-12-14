@@ -27,10 +27,10 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 
 if command -v ruff >/dev/null 2>&1; then
-  ruff check "$ROOT/tests/pty_smoke.py"
-  ruff format --check "$ROOT/tests/pty_smoke.py"
+  ruff check "$ROOT/tests/pty_smoke.py" "$ROOT/tests/installer_tty.py"
+  ruff format --check "$ROOT/tests/pty_smoke.py" "$ROOT/tests/installer_tty.py"
 fi
 
 if command -v pyright >/dev/null 2>&1; then
-  pyright "$ROOT/tests/pty_smoke.py"
+  pyright "$ROOT/tests/pty_smoke.py" "$ROOT/tests/installer_tty.py"
 fi
