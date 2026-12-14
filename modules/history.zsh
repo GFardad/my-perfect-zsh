@@ -1,12 +1,14 @@
 # Local history policy: bounded, append-only, duplicate-resistant, and private.
 
-typeset -g HISTFILE="$XDG_STATE_HOME/zsh/history"
+if [[ -z "${HISTFILE-}" ]]; then
+  typeset -g HISTFILE="$XDG_STATE_HOME/zsh/history"
+fi
 typeset -g HISTSIZE=50000
 typeset -g SAVEHIST=50000
 
-# A machine-local history size wins over the core bound; the bounded-history
-# policy itself stays with the core.
-_mpz_reapply_local_override HISTSIZE
+# A machine-local history policy wins over the core bounds; the bounded,
+# private-history policy itself stays with the core.
+_mpz_reapply_local_override HISTSIZE HISTFILE SAVEHIST
 
 setopt APPEND_HISTORY
 setopt HIST_EXPIRE_DUPS_FIRST
@@ -51,7 +53,7 @@ _mpz_privacy_accept_line() {
   if [[ "$BUFFER" == [[:space:]]* ]]; then
     MPZ_PRIVATE_LINE=1
   fi
-  if (( $+functions[_mpz_original_accept_line] )); then
+  if (($+functions[_mpz_original_accept_line])); then
     _mpz_original_accept_line "$@"
   else
     zle .accept-line

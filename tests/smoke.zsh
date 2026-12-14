@@ -125,7 +125,7 @@ fi
 
 cat > "$TEMP_ROOT/probe.zsh" <<'EOF'
 for keymap in emacs viins vicmd; do
-  for entry in 'ctrl_r|^R' 'ctrl_t|^T' 'alt_c|\ec' 'tab|^I' 'up|^[[A' 'question|\?' 'slash|/'; do
+  for entry in 'ctrl_r|^R' 'ctrl_t|^T' 'alt_c|\ec' 'tab|^I' 'up|^[[A' 'down|^[[B' 'question|\?' 'slash|/'; do
     key_name=${entry%%|*}
     sequence=${entry#*|}
     binding=$(bindkey -M "$keymap" "$sequence")
@@ -139,6 +139,10 @@ print -r -- "function|lazy_extract|$(( $+functions[extract] ))"
 print -r -- "function|bun|$(( $+functions[_bun] ))"
 print -r -- "function|fzf_history|$(( $+functions[fzf-history-widget] ))"
 print -r -- "function|fzf_completion|$(( $+functions[fzf-completion] ))"
+print -r -- "completion|mpz|${_comps[mpz]-none}"
+print -r -- "completion|atuin|${_comps[atuin]-none}"
+print -r -- "completion|zoxide|${_comps[zoxide]-none}"
+print -r -- "completion|bun|${_comps[bun]-none}"
 print -r -- "function|fast_syntax|$(( $+functions[_zsh_highlight] ))"
 print -r -- "function|gitstatus_daemon|$(( $+functions[gitstatus_start_p9k_] ))"
 print -r -- "setting|gitstatus_auto_install|${GITSTATUS_AUTO_INSTALL-unset}"
@@ -151,9 +155,12 @@ PROBE=$(<"$TEMP_ROOT/probe.out")
 
 typeset -a EXPECTED_BINDINGS
 EXPECTED_BINDINGS=(
-  'binding|emacs|up|up-line-or-history'
-  'binding|viins|up|up-line-or-history'
-  'binding|vicmd|up|up-line-or-history'
+  'binding|emacs|up|_mpz_up_line_or_history'
+  'binding|viins|up|_mpz_up_line_or_history'
+  'binding|vicmd|up|_mpz_up_line_or_history'
+  'binding|emacs|down|_mpz_down_line_or_history'
+  'binding|viins|down|_mpz_down_line_or_history'
+  'binding|vicmd|down|_mpz_down_line_or_history'
   'binding|emacs|question|self-insert'
   'binding|viins|question|self-insert'
   'binding|vicmd|question|vi-history-search-forward'
@@ -236,6 +243,7 @@ else
   assert_contains "$PROBE" 'function|fzf_history|0' 'fzf history fallback is absent without fzf'
 fi
 assert_contains "$PROBE" 'function|fzf_completion|0' 'fzf completion widget is absent'
+assert_contains "$PROBE" 'completion|mpz|_mpz' 'MPZ registers its own CLI completion'
 assert_contains "$PROBE" 'function|fast_syntax|1' \
   'fast-syntax-highlighting is active in the parent shell'
 assert_contains "$PROBE" 'function|gitstatus_daemon|0' \
@@ -370,12 +378,14 @@ BUN_RESULT=$(HOME="$TEMP_ROOT/home" \
     touch "$MPZ_BUN_READY"
     _bun
     print -r -- "second=$?"
+    print -r -- "registered=${_comps[bun]-none}"
   ' 2>/dev/null)
 assert_contains "$BUN_RESULT" 'first=1' 'Bun completion reports a transient initialization failure'
 assert_contains "$BUN_RESULT" 'defined=1' 'Bun completion stub remains available for retry'
 assert_contains "$BUN_RESULT" 'BUN_DEFERRED_OK' \
   'Bun completion replaces its stub after a successful retry'
 assert_contains "$BUN_RESULT" 'second=0' 'Bun completion retry succeeds'
+assert_contains "$BUN_RESULT" 'registered=_bun' 'Bun completion registers after deferred initialization'
 
 # Extract initializes in the parent shell and extracts a real archive.
 mkdir -p "$TEMP_ROOT/archive-source"

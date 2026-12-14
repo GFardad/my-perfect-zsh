@@ -21,8 +21,8 @@ _mpz_source_local_dir() {
 # before the core baseline runs, so both sides of the seam are recorded.
 _mpz_local_candidate_parameters() {
   local -a candidates
-  candidates=("${(@k)parameters[(I)POWERLEVEL9K_*]}" \
-    HISTSIZE ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE)
+  candidates=("${(@k)parameters[(I)POWERLEVEL9K_*]}"
+    HISTSIZE HISTFILE SAVEHIST ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE)
   print -rl -- "${candidates[@]}"
 }
 
@@ -31,9 +31,9 @@ typeset -gA _MPZ_LOCAL_OVERRIDES=()
 
 _mpz_capture_local_baseline() {
   local parameter declaration
-  for parameter in "${(@f)$( _mpz_local_candidate_parameters )}"; do
+  for parameter in "${(@f)$(_mpz_local_candidate_parameters)}"; do
     [[ -n "$parameter" ]] || continue
-    (( ${+parameters[$parameter]} )) || continue
+    ((${+parameters[$parameter]})) || continue
     declaration=$(typeset -p "$parameter" 2>/dev/null) || continue
     _MPZ_LOCAL_BASELINE[$parameter]="$declaration"
   done
@@ -53,11 +53,11 @@ _mpz_source_local_dir "$MPZ_USER_CONFIG_DIR/local.d"
 # names, so a module can re-apply only what it owns.
 _mpz_capture_local_override() {
   local parameter declaration
-  for parameter in "${(@f)$( _mpz_local_candidate_parameters )}"; do
+  for parameter in "${(@f)$(_mpz_local_candidate_parameters)}"; do
     [[ -n "$parameter" ]] || continue
-    (( ${+parameters[$parameter]} )) || continue
+    ((${+parameters[$parameter]})) || continue
     declaration=$(typeset -p "$parameter" 2>/dev/null) || continue
-    if [[ -n "${_MPZ_LOCAL_BASELINE[$parameter]-}" && \
+    if [[ -n "${_MPZ_LOCAL_BASELINE[$parameter]-}" &&
       "$declaration" == "${_MPZ_LOCAL_BASELINE[$parameter]}" ]]; then
       # Zsh defines defaults such as HISTSIZE before startup files run. A value
       # no local file changed is not machine-local policy, so the core default

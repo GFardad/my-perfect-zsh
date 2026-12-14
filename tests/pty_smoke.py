@@ -160,10 +160,35 @@ if (( $+commands[fzf] && $+functions[fzf-tab-complete] )); then
 else
   print -r -- tab=native > "$PTY_MARKER_DIR/capabilities"
 fi
-_pty_up_probe() {
-  print -r -- up > "$PTY_MARKER_DIR/up"
+# Instrument the production Up/Down history widgets in place so PTY tests
+# can prove Up stays independent from Ctrl-R's fuzzy-search owner and both
+# arrows place CURSOR at the end of the recalled buffer.
+zmodload zsh/parameter 2>/dev/null || true
+zmodload zsh/zleparameter 2>/dev/null || true
+_pty_precmd_marker() {
+  print -r -- "${history[$((HISTCMD - 1))]-}" > "$PTY_MARKER_DIR/last_hist"
 }
-zle -N up-line-or-history _pty_up_probe
+add-zsh-hook precmd _pty_precmd_marker
+if [[ "${widgets[_mpz_up_line_or_history]:-}" == user:* ]]; then
+  zle -N _pty_orig_up_line_or_history "${widgets[_mpz_up_line_or_history]#user:}"
+  _pty_up_line_or_history() {
+    local -i ret=0
+    zle _pty_orig_up_line_or_history "$@" || ret=$?
+    print -r -- "up|${CURSOR}|${#BUFFER}|${BUFFER}" >> "$PTY_MARKER_DIR/up"
+    return $ret
+  }
+  zle -N _mpz_up_line_or_history _pty_up_line_or_history
+fi
+if [[ "${widgets[_mpz_down_line_or_history]:-}" == user:* ]]; then
+  zle -N _pty_orig_down_line_or_history "${widgets[_mpz_down_line_or_history]#user:}"
+  _pty_down_line_or_history() {
+    local -i ret=0
+    zle _pty_orig_down_line_or_history "$@" || ret=$?
+    print -r -- "down|${CURSOR}|${#BUFFER}|${BUFFER}" >> "$PTY_MARKER_DIR/down"
+    return $ret
+  }
+  zle -N _mpz_down_line_or_history _pty_down_line_or_history
+fi
 self-insert() {
   LBUFFER="${LBUFFER}${KEYS}"
   print -r -- "$BUFFER" > "$PTY_CAPTURE_FILE"
@@ -265,9 +290,83 @@ print -r -- PTY_PROBE_READY
                 wait_for_file(marker_dir / "tab", b"tab")
                 drain(fd, output, 0.1)
 
-            # Up must dispatch to the native-history owner.
+            # From an empty buffer, Up recalls the newest history entry in order,
+            # a second Up recalls the older entry, Down steps forward again, and
+            # CURSOR sits at the end of the recalled line after every press.
+            # Wait via the precmd marker so no sync command pollutes history.
+            last_hist_marker = marker_dir / "last_hist"
+            last_hist_marker.unlink(missing_ok=True)
+            os.write(fd, b"echo MPZ_HISTORY_OLDER\r")
+            wait_for_file(last_hist_marker, b"echo MPZ_HISTORY_OLDER\n")
+            os.write(fd, b"echo MPZ_HISTORY_NEWER\r")
+            wait_for_file(last_hist_marker, b"echo MPZ_HISTORY_NEWER\n")
+            drain(fd, output, 0.1)
+
+            up_marker = marker_dir / "up"
+            down_marker = marker_dir / "down"
+            up_marker.unlink(missing_ok=True)
+            down_marker.unlink(missing_ok=True)
+
+            def parse_arrow_record(line: str) -> tuple[str, int, int, str]:
+                direction, cursor_text, length_text, buffer_text = line.split("|", 3)
+                return direction, int(cursor_text), int(length_text), buffer_text
+
             os.write(fd, b"\x1b[A")
-            wait_for_file(marker_dir / "up", b"up")
+            up_content = wait_for_file(up_marker, b"echo MPZ_HISTORY_NEWER\n").decode(
+                "utf-8"
+            )
+            up_lines = [line for line in up_content.splitlines() if line]
+            direction, cursor, length, buffer_text = parse_arrow_record(up_lines[0])
+            if (
+                direction != "up"
+                or buffer_text != "echo MPZ_HISTORY_NEWER"
+                or cursor != length
+                or length != len("echo MPZ_HISTORY_NEWER")
+            ):
+                raise PtyFailure(
+                    "first Up did not recall newest entry with cursor at EOL: "
+                    f"got {up_lines[0]!r}"
+                )
+
+            os.write(fd, b"\x1b[A")
+            up_content = wait_for_file(up_marker, b"echo MPZ_HISTORY_OLDER\n").decode(
+                "utf-8"
+            )
+            up_lines = [line for line in up_content.splitlines() if line]
+            if len(up_lines) < 2:
+                raise PtyFailure(f"expected two Up records, got: {up_lines!r}")
+            direction, cursor, length, buffer_text = parse_arrow_record(up_lines[1])
+            if (
+                direction != "up"
+                or buffer_text != "echo MPZ_HISTORY_OLDER"
+                or cursor != length
+                or length != len("echo MPZ_HISTORY_OLDER")
+            ):
+                raise PtyFailure(
+                    "second Up did not recall older entry with cursor at EOL: "
+                    f"got {up_lines[1]!r}"
+                )
+
+            os.write(fd, b"\x1b[B")
+            down_content = wait_for_file(
+                down_marker, b"echo MPZ_HISTORY_NEWER\n"
+            ).decode("utf-8")
+            down_lines = [line for line in down_content.splitlines() if line]
+            direction, cursor, length, buffer_text = parse_arrow_record(down_lines[0])
+            if (
+                direction != "down"
+                or buffer_text != "echo MPZ_HISTORY_NEWER"
+                or cursor != length
+                or length != len("echo MPZ_HISTORY_NEWER")
+            ):
+                raise PtyFailure(
+                    "Down did not return to newer entry with cursor at EOL: "
+                    f"got {down_lines[0]!r}"
+                )
+
+            os.write(fd, b"\x15")
+            os.write(fd, b'print -r -- PTY""_AFTER_UP_SYNC\r')
+            read_until(fd, output, b"PTY_AFTER_UP_SYNC")
             drain(fd, output, 0.1)
 
             # Question mark must dispatch to native insertion and remain literal.
