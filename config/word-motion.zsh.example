@@ -1,0 +1,66 @@
+# Word motion, shift-selection, and clipboard copy/paste policy.
+#
+# modules/word-motion.zsh installs the widgets and the key bindings, so this
+# file only carries the policy that a machine-local file might want to change.
+# Copy it to ~/.config/my-perfect-zsh/local.d/10-word-motion.zsh (or to
+# local.zsh) if you need to diverge; the published core needs no edit.
+#
+# Word rule: a word is a maximal run of non-blank characters. Symbols such as
+# / - = _ . : , and & stay inside the word they sit in, so a single unit is
+# foo/bar_baz, --flag=x, err:12:30 or &&.
+#
+# Default key bindings (bound in emacs, viins, vicmd, and main):
+#
+#   ctrl+Left/Right        move one word
+#   ctrl+Backspace         kill one word backward
+#   alt+Left/Right         move one word (same rule)
+#   ctrl+Delete            kill one word forward
+#   ctrl+Shift+Left/Right  grow or shrink a word selection
+#   Shift+Left/Right       grow or shrink a character selection
+#   Alt+Shift+C            copy active selection to system clipboard
+#   Ctrl+Insert            copy active selection to system clipboard
+#   Alt+Shift+V            paste system clipboard at cursor
+#   Ctrl+Shift+Insert      paste system clipboard at cursor
+#   Alt+Insert             paste system clipboard at cursor
+#
+# Clipboard backend precedence (probed lazily on first use, cached in memory):
+#   1. Wayland: wl-copy / wl-paste (when WAYLAND_DISPLAY is set)
+#   2. X11 / XWayland: xclip (when DISPLAY is set)
+#   3. OSC 52 terminal escape (copy-only fallback; works over SSH)
+#   4. Quiet no-op (zle beep, buffer untouched)
+#
+# Why Ctrl+Shift+C and Ctrl+Shift+V are not bound by default:
+# Many terminal emulators intercept Ctrl+Shift+C / Ctrl+Shift+V (and
+# Shift+Insert) before ZLE ever receives them. For example, kitty's config
+# typically includes:
+#
+#   map ctrl+shift+c copy_to_clipboard
+#   map ctrl+shift+v paste_from_clipboard
+#
+# While those mappings (or kitty's built-in kitty_mod+c/v defaults) remain
+# active, kitty consumes those chords and never forwards them to Zsh.
+#
+# If you want the shell (and MPZ) to own Ctrl+Shift+C and Ctrl+Shift+V in kitty
+# instead, you can remove the two `map ctrl+shift+c copy_to_clipboard` and
+# `map ctrl+shift+v paste_from_clipboard` lines from ~/.config/kitty/kitty.conf
+# (and override kitty's built-in defaults by forwarding CSI u sequences so they
+# do not collapse to raw ^C / ^V, e.g.:
+#   map ctrl+shift+c send_text all \x1b[99;6u
+#   map ctrl+shift+v send_text all \x1b[118;6u
+# ), then set MPZ_COPY_KEYS and MPZ_PASTE_KEYS below.
+#
+# Machine-local seams (set BEFORE modules/word-motion.zsh runs):
+#
+#   typeset -g MPZ_WORD_MOTION=0            # disable motion, selection, clipboard
+#   typeset -g MPZ_CLIPBOARD=0              # disable clipboard only
+#   typeset -ga MPZ_COPY_KEYS=('^[[99;6u')  # override copy key sequences
+#   typeset -ga MPZ_PASTE_KEYS=('^[[118;6u') # override paste key sequences
+#
+#   # Optional explicit backend paths (useful for custom installs or testing):
+#   # typeset -g MPZ_CLIPBOARD_WL_COPY=/usr/bin/wl-copy
+#   # typeset -g MPZ_CLIPBOARD_WL_PASTE=/usr/bin/wl-paste
+#   # typeset -g MPZ_CLIPBOARD_XCLIP=/usr/bin/xclip
+#   # typeset -g MPZ_CLIPBOARD_TTY=/dev/tty
+
+typeset -g MPZ_WORD_MOTION=1
+typeset -g MPZ_CLIPBOARD=1
