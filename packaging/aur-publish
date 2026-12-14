@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Publish packaging/aur to the Arch User Repository.
+#
+# AUR_REMOTE overrides the repository URL; a local path also works, which keeps
+# the packaging tests offline. AUR_ALLOW_DOWNGRADE=1 permits replacing a newer
+# AUR version. AUR_SSH_KEY, supplied by the release workflow, is required only
+# for ssh remotes: it is written to a private temporary file, removed from the
+# environment immediately, and never printed.
+set -euo pipefail
+set +x
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+AUR=$ROOT/packaging/aur
+REMOTE=${AUR_REMOTE:-ssh://aur@aur.archlinux.org/my-perfect-zsh.git}
+AUR_HOST_KEY_FINGERPRINT='SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4'
+
+die() {
+  printf 'aur-publish: %s\n' "$*" >&2
+  exit 1
+}
+
+log() {
+  printf 'aur-publish: %s\n' "$*" >&2
+}
+
+is_ssh_remote() {
+  case $REMOTE in
+    ssh://*|git+ssh://*|ssh+git://*) return 0 ;;
+  esac
+  # scp-like user@host:path
+  [[ $REMOTE =~ ^[^/]+@[^/:]+:.+$ ]]
+}
+
+# True when version $1 sorts after version $2.
+is_newer() {
+  local candidate=$1 reference=$2
+  [[ $candidate != "$reference" ]] || return 1
+  [[ $(printf '%s\n%s\n' "$candidate" "$reference" | sort -V | tail -n 1) == "$candidate" ]]
+}
+
+strip_quotes() {
+  local value=$1
+  value=${value#\"}
+  value=${value%\"}
+  value=${value#\'}
+  value=${value%\'}
+  printf '%s' "$value"
+}
+
+pkgver_from_pkgbuild() {
+  local value
+  [[ -f $1 ]] || return 0
+  value=$(sed -n 's/^pkgver[[:space:]]*=[[:space:]]*//p' "$1" | head -n 1)
+  strip_quotes "$value"
+}
+
+pkgver_from_srcinfo() {
+  local value
+  [[ -f $1 ]] || return 0
+  value=$(sed -n 's/^[[:space:]]*pkgver[[:space:]]*=[[:space:]]*//p' "$1" | head -n 1)
+  strip_quotes "$value"
+}
+
+remote_version=''
+record_remote_version() {
+  local candidate=$1
+  [[ -n $candidate ]] || return 0
+  if [[ -z $remote_version ]] || is_newer "$candidate" "$remote_version"; then
+    remote_version=$candidate
+  fi
+}
+
+"$ROOT/packaging/version" check || die 'version check failed'
+version=$("$ROOT/packaging/version" get)
+[[ -n $version ]] || die 'packaging/version returned an empty version'
+
+ssh_remote=false
+if is_ssh_remote; then
+  ssh_remote=true
+  [[ -n ${AUR_SSH_KEY:-} ]] ||
+    die 'AUR_SSH_KEY is not set; export the AUR ssh private key to publish'
+fi
+
+umask 077
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+chmod 700 "$tmp"
+
+if [[ $ssh_remote == true ]]; then
+  for tool in ssh ssh-keyscan ssh-keygen; do
+    command -v "$tool" >/dev/null 2>&1 || die "required tool is unavailable: $tool"
+  done
+
+  key_file=$tmp/aur_ssh_key
+  key=${AUR_SSH_KEY:-}
+  printf '%s' "$key" >"$key_file"
+  [[ $key == *$'\n' ]] || printf '\n' >>"$key_file"
+  chmod 600 "$key_file"
+  unset AUR_SSH_KEY key
+
+  # Pin the AUR host key instead of trusting whatever the network returns.
+  known_hosts=$tmp/known_hosts
+  scan=(ssh-keyscan -T 10 -t ed25519 aur.archlinux.org)
+  if command -v timeout >/dev/null 2>&1; then
+    scan=(timeout 20 "${scan[@]}")
+  fi
+  "${scan[@]}" >"$known_hosts" 2>/dev/null || die 'cannot reach the AUR ssh host key'
+  [[ -s $known_hosts ]] || die 'ssh-keyscan returned no AUR host key'
+  fingerprint=$(ssh-keygen -lf "$known_hosts" 2>/dev/null | awk '{print $2}' | sort -u) ||
+    fingerprint=''
+  [[ $fingerprint == "$AUR_HOST_KEY_FINGERPRINT" ]] ||
+    die "AUR ssh host key fingerprint mismatch: expected $AUR_HOST_KEY_FINGERPRINT, got ${fingerprint:-<none>}"
+
+  printf -v ssh_command 'ssh -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no -o UserKnownHostsFile=%q -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null' \
+    "$key_file" "$known_hosts"
+  export GIT_SSH_COMMAND=$ssh_command
+fi
+
+repo=$tmp/aur
+if ! git clone --depth 1 --quiet "$REMOTE" "$repo"; then
+  status=0
+  git ls-remote --exit-code --heads "$REMOTE" >/dev/null 2>&1 || status=$?
+  case $status in
+    0)
+      die 'clone failed although the remote has branches; refusing to initialize it'
+      ;;
+    2)
+      die 'clone failed and the remote is an empty repository; refusing to initialize it'
+      ;;
+    128)
+      log "warning: $REMOTE has no repository; treating this as the first publication"
+      rm -rf -- "$repo"
+      git init --quiet -b master "$repo"
+      git -C "$repo" remote add origin "$REMOTE"
+      ;;
+    *)
+      die "clone failed and the remote could not be inspected (ls-remote status $status)"
+      ;;
+  esac
+fi
+
+if [[ -f $repo/PKGBUILD ]]; then
+  record_remote_version "$(pkgver_from_pkgbuild "$repo/PKGBUILD")"
+fi
+if [[ -f $repo/.SRCINFO ]]; then
+  record_remote_version "$(pkgver_from_srcinfo "$repo/.SRCINFO")"
+fi
+
+if [[ -f $repo/PKGBUILD || -f $repo/.SRCINFO ]]; then
+  [[ -n $remote_version ]] ||
+    die 'cannot determine the pkgver already published to the AUR; refusing to overwrite it'
+fi
+
+if [[ -n $remote_version ]]; then
+  if [[ $remote_version == "$version" ]]; then
+    printf 'aur-publish: v%s is already current on the AUR\n' "$version"
+    exit 0
+  fi
+  if is_newer "$remote_version" "$version"; then
+    if [[ ${AUR_ALLOW_DOWNGRADE:-} != 1 ]]; then
+      die "refusing to downgrade the AUR from v$remote_version to v$version (set AUR_ALLOW_DOWNGRADE=1 to override)"
+    fi
+    log "downgrading the AUR from v$remote_version to v$version (AUR_ALLOW_DOWNGRADE=1)"
+  fi
+fi
+
+install -m 755 "$AUR/my-perfect-zsh" "$repo/my-perfect-zsh"
+install -m 644 "$AUR/PKGBUILD" "$AUR/.SRCINFO" "$AUR/LICENSE" "$repo/"
+
+git -C "$repo" config user.name 'github-actions[bot]'
+git -C "$repo" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+git -C "$repo" add -- PKGBUILD .SRCINFO my-perfect-zsh LICENSE
+
+if git -C "$repo" diff --cached --quiet; then
+  printf 'aur-publish: v%s is already current on the AUR\n' "$version"
+else
+  git -C "$repo" commit --quiet -m "Update to $version"
+  git -C "$repo" push --quiet origin HEAD:master
+  printf 'aur-publish: pushed v%s to the AUR\n' "$version"
+fi

@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Read, advance, and verify the version shared by the launcher and AUR package.
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+launcher=$ROOT/packaging/my-perfect-zsh
+aur=$ROOT/packaging/aur
+pkgbuild=$aur/PKGBUILD
+srcinfo=$aur/.SRCINFO
+
+failures=0
+
+die() {
+  printf 'version: %s\n' "$*" >&2
+  exit 1
+}
+
+launcher_version() {
+  local version
+  version=$(sed -n 's/^VERSION=//p' "$launcher" | head -n 1)
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "invalid launcher version: ${version:-<empty>}"
+  printf '%s\n' "$version"
+}
+
+# Print the greater of the launcher version and every release tag, plus one
+# patch. Prerelease and non-semver tags are skipped.
+next_version() {
+  local tags line rest version major minor patch
+  local tag_major tag_minor tag_patch
+
+  version=$(launcher_version)
+  major=${version%%.*}
+  rest=${version#*.}
+  minor=${rest%%.*}
+  patch=${rest#*.}
+  major=$((10#$major))
+  minor=$((10#$minor))
+  patch=$((10#$patch))
+
+  tags=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null) || tags=''
+  while IFS= read -r line; do
+    [[ "$line" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || continue
+    tag_major=$((10#${BASH_REMATCH[1]}))
+    tag_minor=$((10#${BASH_REMATCH[2]}))
+    tag_patch=$((10#${BASH_REMATCH[3]}))
+    if ((tag_major > major ||
+      (tag_major == major && tag_minor > minor) ||
+      (tag_major == major && tag_minor == minor && tag_patch > patch))); then
+      major=$tag_major
+      minor=$tag_minor
+      patch=$tag_patch
+    fi
+  done <<<"$tags"
+
+  printf '%s.%s.%s\n' "$major" "$minor" "$((patch + 1))"
+}
+
+# Print the release tag on HEAD when it names the launcher version.
+head_tag() {
+  local launcher_ver tags line
+  launcher_ver=$(launcher_version)
+  tags=$(git -C "$ROOT" tag --points-at HEAD 2>/dev/null) || tags=''
+  while IFS= read -r line; do
+    [[ "$line" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    if [[ "${line#v}" == "$launcher_ver" ]]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+  done <<<"$tags"
+  return 1
+}
+
+bump() {
+  local next
+  [[ -f "$launcher" && -r "$launcher" ]] ||
+    die "launcher is missing or unreadable: $launcher"
+  next=$(next_version)
+  sed -i "s/^VERSION=.*/VERSION=$next/" "$launcher"
+  [[ "$(launcher_version)" == "$next" ]] ||
+    die "failed to write VERSION=$next to $launcher"
+  sed -i 's/^pkgrel=.*/pkgrel=1/' "$pkgbuild"
+  "$ROOT/packaging/aur-prepare" >&2
+  printf '%s\n' "$next"
+}
+
+check_eq() {
+  local expected=$1 actual=$2 message=$3
+  if [[ "$expected" != "$actual" ]]; then
+    printf 'version: %s: expected %s, got %s\n' "$message" "$expected" "$actual" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+check_equal_files() {
+  local canonical=$1 copy=$2 message=$3
+  if ! cmp -s "$canonical" "$copy"; then
+    printf 'version: %s\n' "$message" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+check() {
+  local path line launcher_ver pkgbuild_ver srcinfo_ver launcher_sum license_sum
+  local rendered
+  local -a pkgbuild_sums=() srcinfo_sums=()
+
+  for path in "$launcher" "$ROOT/LICENSE" "$pkgbuild" "$srcinfo" \
+    "$aur/my-perfect-zsh" "$aur/LICENSE"; do
+    [[ -f "$path" ]] || die "missing file: $path"
+  done
+
+  launcher_ver=$(launcher_version)
+  pkgbuild_ver=$(sed -n 's/^pkgver=//p' "$pkgbuild" | head -n 1)
+  srcinfo_ver=$(sed -n 's/^\tpkgver = //p' "$srcinfo" | head -n 1)
+  check_eq "$launcher_ver" "$pkgbuild_ver" 'PKGBUILD pkgver does not match the launcher'
+  check_eq "$launcher_ver" "$srcinfo_ver" '.SRCINFO pkgver does not match the launcher'
+  check_equal_files "$launcher" "$aur/my-perfect-zsh" \
+    'packaging/aur/my-perfect-zsh differs from packaging/my-perfect-zsh'
+  check_equal_files "$ROOT/LICENSE" "$aur/LICENSE" \
+    'packaging/aur/LICENSE differs from LICENSE'
+
+  launcher_sum=$(sha256sum "$aur/my-perfect-zsh" | cut -d' ' -f1)
+  license_sum=$(sha256sum "$aur/LICENSE" | cut -d' ' -f1)
+
+  line=$(sed -n 's/^sha256sums=(\(.*\))$/\1/p' "$pkgbuild" | head -n 1)
+  line=${line//\'/}
+  line=${line//\"/}
+  if [[ -n "$line" ]]; then
+    read -r -a pkgbuild_sums <<<"$line"
+  fi
+  if [[ ${#pkgbuild_sums[@]} -ne 2 ]]; then
+    printf 'version: PKGBUILD sha256sums must list two hashes\n' >&2
+    failures=$((failures + 1))
+  else
+    check_eq "$launcher_sum" "${pkgbuild_sums[0]}" 'PKGBUILD launcher sha256sum is stale'
+    check_eq "$license_sum" "${pkgbuild_sums[1]}" 'PKGBUILD license sha256sum is stale'
+  fi
+
+  mapfile -t srcinfo_sums < <(sed -n 's/^\tsha256sums = //p' "$srcinfo")
+  if [[ ${#srcinfo_sums[@]} -ne 2 ]]; then
+    printf 'version: .SRCINFO sha256sums must list two hashes\n' >&2
+    failures=$((failures + 1))
+  else
+    check_eq "$launcher_sum" "${srcinfo_sums[0]}" '.SRCINFO launcher sha256sum is stale'
+    check_eq "$license_sum" "${srcinfo_sums[1]}" '.SRCINFO license sha256sum is stale'
+  fi
+
+  rendered=$(mktemp "${TMPDIR:-/tmp}/mpz-srcinfo.XXXXXX") ||
+    die 'cannot create a temporary file'
+  if ! "$ROOT/packaging/aur-prepare" --render >"$rendered"; then
+    rm -f -- "$rendered"
+    die 'failed to render .SRCINFO'
+  fi
+  if ! cmp -s "$srcinfo" "$rendered"; then
+    printf 'version: .SRCINFO does not match a fresh render\n' >&2
+    failures=$((failures + 1))
+  fi
+  rm -f -- "$rendered"
+
+  if ((failures > 0)); then
+    exit 1
+  fi
+}
+
+case "${1:-}" in
+  get) launcher_version ;;
+  next) next_version ;;
+  head-tag) head_tag ;;
+  bump) bump ;;
+  check) check ;;
+  *)
+    printf 'Usage: %s {get|next|head-tag|bump|check}\n' "${0##*/}" >&2
+    exit 2
+    ;;
+esac

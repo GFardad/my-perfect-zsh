@@ -1,27 +1,72 @@
 #!/usr/bin/env bash
 # Refresh the AUR repository files from the canonical launcher and LICENSE.
+#
+# Copies the launcher and license, records their checksums in PKGBUILD, and
+# renders .SRCINFO itself, so neither makepkg nor the network is required.
+# With --render the .SRCINFO text is printed to stdout and nothing is written.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 AUR=$ROOT/packaging/aur
+PKGBUILD=$AUR/PKGBUILD
+SRCINFO=$AUR/.SRCINFO
 
-version=$(sed -n 's/^VERSION=//p' "$ROOT/packaging/my-perfect-zsh" | head -n 1)
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-  printf 'aur/prepare: invalid launcher version: %s\n' "$version" >&2
+die() {
+  printf 'aur/prepare: %s\n' "$*" >&2
   exit 1
 }
+
+render_srcinfo() {
+  local pkgname='' pkgdesc='' pkgver='' pkgrel='' url=''
+  local -a arch=() license=() depends=() source=() sha256sums=()
+
+  # shellcheck source=/dev/null
+  . "$PKGBUILD"
+
+  printf 'pkgbase = %s\n' "$pkgname"
+  printf '\tpkgdesc = %s\n' "$pkgdesc"
+  printf '\tpkgver = %s\n' "$pkgver"
+  printf '\tpkgrel = %s\n' "$pkgrel"
+  printf '\turl = %s\n' "$url"
+  for value in "${arch[@]}"; do
+    printf '\tarch = %s\n' "$value"
+  done
+  for value in "${license[@]}"; do
+    printf '\tlicense = %s\n' "$value"
+  done
+  for value in "${depends[@]}"; do
+    printf '\tdepends = %s\n' "$value"
+  done
+  for value in "${source[@]}"; do
+    printf '\tsource = %s\n' "$value"
+  done
+  for value in "${sha256sums[@]}"; do
+    printf '\tsha256sums = %s\n' "$value"
+  done
+  printf '\n'
+  printf 'pkgname = %s\n' "$pkgname"
+}
+
+case "${1:-}" in
+  --render)
+    render_srcinfo
+    exit 0
+    ;;
+  '') ;;
+  *) die "unknown argument: $1" ;;
+esac
+
+version=$("$ROOT/packaging/version" get) ||
+  die 'cannot read the launcher version'
 
 install -m755 "$ROOT/packaging/my-perfect-zsh" "$AUR/my-perfect-zsh"
 install -m644 "$ROOT/LICENSE" "$AUR/LICENSE"
 
-sed -i "s/^pkgver=.*/pkgver=$version/" "$AUR/PKGBUILD"
+sed -i "s/^pkgver=.*/pkgver=$version/" "$PKGBUILD"
+
 launcher_sum=$(sha256sum "$AUR/my-perfect-zsh" | cut -d' ' -f1)
 license_sum=$(sha256sum "$AUR/LICENSE" | cut -d' ' -f1)
-sed -i "s/^sha256sums=.*/sha256sums=('$launcher_sum' '$license_sum')/" "$AUR/PKGBUILD"
+sed -i "s/^sha256sums=.*/sha256sums=('$launcher_sum' '$license_sum')/" "$PKGBUILD"
 
-if command -v makepkg >/dev/null 2>&1; then
-  (cd "$AUR" && makepkg --printsrcinfo >.SRCINFO)
-  printf 'aur/prepare: refreshed v%s\n' "$version"
-else
-  printf 'aur/prepare: refreshed v%s (install makepkg to regenerate .SRCINFO)\n' "$version" >&2
-fi
+render_srcinfo >"$SRCINFO"
+printf 'aur/prepare: refreshed v%s\n' "$version" >&2

@@ -21,8 +21,10 @@ if command -v shellcheck >/dev/null 2>&1; then
     "$ROOT/scripts/lint" \
     "$ROOT/.github/scripts/install-pinned-tools.sh" \
     "$ROOT/packaging/my-perfect-zsh" \
+    "$ROOT/packaging/version" \
     "$ROOT/packaging/debian/build" \
     "$ROOT/packaging/aur-prepare" \
+    "$ROOT/packaging/aur-publish" \
     "$ROOT/tests/run"
 fi
 

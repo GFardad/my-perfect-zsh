@@ -1,6 +1,7 @@
 # My Perfect ZSH
 
 ![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg)
+![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg)
 
 A fast, coherent, publishable Zsh configuration built from pinned modules rather
 than a plugin framework.
@@ -303,13 +304,31 @@ the limits. Any measured run also prints the load that produced the numbers.
 
 ## Continuous integration and releases
 
-GitHub Actions runs on every push to `main`, every pull request, a weekly
-schedule, and manual dispatch:
+Every push to `main` releases automatically. `release.yml` checks out the exact
+pushed commit (`github.sha`), refuses to start if `main` has already moved,
+bumps the patch version with `packaging/version bump`, and runs
+`packaging/version check`. It then runs the full suite (`tests/run --no-perf`)
+and the clean-HOME installer dry run on exactly that tree. Only after both pass
+does it commit the refreshed `packaging/` tree as
+`chore: release v<version> [skip ci]`, push the annotated `v<version>` tag
+with an atomic push, build the source archive (with a SHA-256 checksum) and
+the `.deb`, and publish a GitHub Release with generated notes.
+Releases share one serialized concurrency group (`queue: max`); a run whose
+`main` moved aborts without tagging, and the queued run for the newer commit
+releases it. If `main` is protected, the ruleset must let GitHub Actions push,
+or use the recovery path below.
 
-- `ci.yml` — static checks (`scripts/lint`), the full suite
-  (`tests/run --no-perf`), and a clean-HOME installer dry run.
-- `release.yml` — on a `v*` tag it re-runs the suite, then publishes a GitHub
-  Release with the source archive, its SHA-256 checksum, and a `.deb`.
+Pushing a `v*` tag republishes that tag without bumping: the same tests, build,
+and idempotent release upload run again. Republishing requires a tag whose tree
+contains `packaging/version` and its `check` support (`v0.1.5` and later).
+Re-running a completed push job after `main` moved fails closed instead of
+minting another version; run the Release workflow from the Actions tab with
+`tag` set to the tag to republish. Dispatch without a tag releases the current
+`main`, and when `main`'s tip already carries a matching `v<version>` tag,
+`packaging/version head-tag` reuses that version: the run skips the bump and
+commit and just republishes the existing release. `ci.yml` still runs static
+checks, the full suite, and the installer dry run for every pull request, the
+weekly schedule, and manual dispatch.
 
 CI installs the exact versions pinned in `deps.lock` (atuin 18.24.8, zoxide
 0.10.0, fzf 0.75.0) from their release archives, verifies each archive by
@@ -325,6 +344,13 @@ locally:
 
 The suite targets Linux: the smoke tests invoke `/usr/bin/zsh` directly, so the
 pipeline runs on Ubuntu runners rather than macOS.
+
+After a release from `main` or a dispatch without a tag, the workflow publishes
+to the AUR when the `AUR_SSH_KEY` secret is set: `packaging/aur-publish` pushes
+the refreshed `packaging/aur` files to the AUR repository. Tag republishing
+leaves AUR unchanged. Without the secret the job prints a notice and skips
+publication. Ubuntu PPA publication is not automated and still needs Launchpad
+credentials.
 
 ## Distribution packages
 
