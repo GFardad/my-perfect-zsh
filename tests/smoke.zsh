@@ -292,7 +292,7 @@ fi
 
 # A minimal PATH proves every external integration degrades cleanly.
 mkdir -p "$TEMP_ROOT/essential-path"
-for command_name in awk sed grep mkdir chmod cp rm date sort tail head uname git ps pgrep \
+for command_name in awk sed grep mkdir chmod cp mv rm date sort tail head uname git ps pgrep \
   mktemp ln touch stat id tr cut basename dirname readlink find env bash sh tput hostname realpath; do
   source_path=$(command -v "$command_name" 2>/dev/null) || continue
   ln -s "$source_path" "$TEMP_ROOT/essential-path/$command_name"
