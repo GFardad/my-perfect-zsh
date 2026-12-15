@@ -17,6 +17,10 @@ Starship, Oh My Zsh, zsh-autocomplete, and a second syntax highlighter are
 intentionally absent. They overlap with interfaces this configuration already
 owns.
 
+The supported runtime and test target are Linux. The installer detects other
+platforms only to fail with a clear unsupported-platform message; the shell code
+and packaging helpers rely on Linux utilities.
+
 ## Deep modules
 
 A module is useful here when its interface is small and its implementation

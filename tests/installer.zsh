@@ -113,6 +113,28 @@ run_installer() {
     "$ROOT/scripts/installer" --no-system-deps --no-vendor --yes "$@"
 }
 
+# A headless run without --yes or an explicit migration must fail closed, not
+# silently replace the user's startup files with the default migration.
+HEADLESS_ROOT="$TEMP_ROOT/headless-no-decision"
+mkdir -p "$HEADLESS_ROOT/home"
+printf 'headless zshrc\n' >"$HEADLESS_ROOT/home/.zshrc"
+printf 'headless zshenv\n' >"$HEADLESS_ROOT/home/.zshenv"
+HEADLESS_OUTPUT=$(HOME="$HEADLESS_ROOT/home" \
+  XDG_CONFIG_HOME="$HEADLESS_ROOT/config" \
+  XDG_CACHE_HOME="$HEADLESS_ROOT/home/.cache" \
+  XDG_STATE_HOME="$HEADLESS_ROOT/home/.local/state" \
+  XDG_DATA_HOME="$HEADLESS_ROOT/home/.local/share" \
+  env -u ATUIN_CONFIG_DIR \
+  "$ROOT/scripts/installer" --no-system-deps --no-vendor </dev/null 2>&1)
+HEADLESS_RC=$?
+assert_eq 1 "$HEADLESS_RC" 'headless installer without --yes or --migration fails'
+assert_contains "$HEADLESS_OUTPUT" 'requires --migration MODE or --yes' \
+  'headless installer names the missing decision'
+assert_eq 'headless zshrc' "$(<"$HEADLESS_ROOT/home/.zshrc")" \
+  'headless installer does not replace .zshrc'
+assert_eq 'headless zshenv' "$(<"$HEADLESS_ROOT/home/.zshenv")" \
+  'headless installer does not replace .zshenv'
+
 # Atuin-specific cases require the tested binary. The runtime and installer
 # remain valid without it, so the rest of the installer suite still runs.
 if (($+commands[atuin])); then

@@ -49,6 +49,8 @@ the installer creates a timestamped, collision-proof `.pre-mpz...` path instead
 of overwriting it. The backup path is recorded, and `scripts/uninstall`
 restores it (falling back to the preferred path when no record exists).
 `--dry-run` prints the plan without changing anything; `--yes` runs unattended.
+Without `--yes`, a non-interactive invocation must pass an explicit `--migration`;
+it fails closed instead of silently choosing `replace`.
 
 Migrated bindkeys land below `modules/keys.zsh`, which reasserts its owned
 keys afterwards. A bindkey you had for one of those keys (`Ctrl-R`, `Ctrl-T`,
@@ -108,6 +110,7 @@ system packages.
 
 ## Requirements
 
+- Linux (the supported runtime; the test suite and release pipeline target Linux)
 - Zsh 5.8 or newer
 - Git
 - Atuin, zoxide, and fzf for the complete interface

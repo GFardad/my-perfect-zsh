@@ -53,6 +53,11 @@ ok() { printf '%s%s:%s %s\n' "$(c green)" "$PROGRAM" "$(c reset)" "$*"; }
 warn() { printf '%s%s: warning:%s %s\n' "$(c yellow)" "$PROGRAM" "$(c reset)" "$*" >&2; }
 die() { printf '%s%s: error:%s %s\n' "$(c red)" "$PROGRAM" "$(c reset)" "$*" >&2; exit 1; }
 
+case "$(uname -s 2>/dev/null)" in
+  Linux) ;;
+  *) die "My Perfect ZSH supports Linux only (detected $(uname -s 2>/dev/null))" ;;
+esac
+
 require_root() { [[ -d "$ROOT/modules" ]] || die "this is not a My Perfect ZSH repository: $ROOT"; }
 require_script() { [[ -r "$1" ]] || die "missing $1"; }
 
@@ -535,8 +540,6 @@ package_manager_for_os() {
     opensuse*|sles) print -r -- zypper ;;
     alpine) print -r -- apk ;;
     void) print -r -- xbps ;;
-    macos) print -r -- brew ;;
-    freebsd) print -r -- pkg ;;
     *) print -r -- unsupported ;;
   esac
 }
@@ -547,7 +550,7 @@ packages_for_manager() {
     apt|dnf) print -r -- 'zsh git atuin zoxide fzf bat eza fd-find ripgrep thefuck curl' ;;
     zypper) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
     apk) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep curl' ;;
-    xbps|pkg|brew) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
+    xbps) print -r -- 'zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl' ;;
     *) print -r -- '' ;;
   esac
 }

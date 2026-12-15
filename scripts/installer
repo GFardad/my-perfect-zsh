@@ -78,9 +78,9 @@ usage() {
   cat <<EOF
 Usage: $PROGRAM [options]
 
-Installs My Perfect ZSH end to end: system packages when possible, pinned
-vendored dependencies, the privacy-safe Atuin policy, and your shell startup
-files. Existing configuration is backed up before anything is replaced.
+Installs My Perfect ZSH end to end on Linux: system packages when possible,
+pinned vendored dependencies, the privacy-safe Atuin policy, and your shell
+startup files. Existing configuration is backed up before anything is replaced.
 
 Options:
   --migration MODE      how to treat an existing ~/.zshrc
@@ -199,9 +199,6 @@ detect_distro() {
     opensuse*|sles) PKG_MANAGER='zypper' ;;
     alpine) PKG_MANAGER='apk' ;;
     void) PKG_MANAGER='xbps' ;;
-    macos) PKG_MANAGER='brew' ;;
-    freebsd) PKG_MANAGER='pkg' ;;
-    openbsd) PKG_MANAGER='pkg_add' ;;
     gentoo) PKG_MANAGER='emerge' ;;
     *) PKG_MANAGER='' ;;
   esac
@@ -329,12 +326,6 @@ system_package_plan() {
     xbps)
       packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
       ;;
-    brew)
-      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
-      ;;
-    pkg)
-      packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
-      ;;
     *)
       packages+=()
       ;;
@@ -363,7 +354,7 @@ install_system_packages() {
   local command_name="$PKG_MANAGER"
   local -a prefix=()
 
-  if [[ "$PKG_MANAGER" != 'brew' ]] && (( EUID != 0 )); then
+  if (( EUID != 0 )); then
     if tool_present sudo; then
       prefix=(sudo)
       info "root is required for $PKG_MANAGER; using sudo"
@@ -385,8 +376,6 @@ install_system_packages() {
     zypper) "${prefix[@]}" zypper --non-interactive install -y --auto-agree-with-licenses "${packages[@]}" ;;
     apk) "${prefix[@]}" apk add --no-cache "${packages[@]}" ;;
     xbps) "${prefix[@]}" xbps-install -Sy "${packages[@]}" ;;
-    brew) brew install "${packages[@]}" ;;
-    pkg) "${prefix[@]}" pkg install -y "${packages[@]}" ;;
   esac || warn "some packages could not be installed by $PKG_MANAGER"
 }
 
@@ -858,7 +847,13 @@ run_configuration_wizard() {
 # --- Migration menu ---------------------------------------------------------
 choose_migration() {
   if (( NON_INTERACTIVE || ASSUME_YES )); then
-    MIGRATION="${MIGRATION:-replace}"
+    if [[ -z "$MIGRATION" ]]; then
+      if (( ASSUME_YES )); then
+        MIGRATION='replace'
+      else
+        die 'non-interactive install requires --migration MODE or --yes; refusing to choose replace automatically'
+      fi
+    fi
     if (( ASSUME_YES )); then
       info "--yes; migration = $(migration_label)"
     else
@@ -925,6 +920,11 @@ confirm() {
 # --- Main -------------------------------------------------------------------
 main() {
   detect_distro
+  case "$DETECTED_DISTRO" in
+    macos|freebsd|openbsd)
+      die "unsupported platform: ${DISTRO_LABEL:-$DETECTED_DISTRO}; My Perfect ZSH supports Linux only"
+      ;;
+  esac
   detect_terminal
   report_tools
 

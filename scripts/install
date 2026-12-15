@@ -41,6 +41,11 @@ log() { printf 'install: %s\n' "$*"; }
 warn() { printf 'install: warning: %s\n' "$*" >&2; }
 die() { printf 'install: error: %s\n' "$*" >&2; exit 1; }
 
+case "$(uname -s 2>/dev/null)" in
+  Linux) ;;
+  *) die "My Perfect ZSH supports Linux only (detected $(uname -s 2>/dev/null))" ;;
+esac
+
 cleanup_staging() {
   [[ -z "$STAGING_ROOT" ]] || rm -rf -- "$STAGING_ROOT"
   STAGING_ROOT=''
