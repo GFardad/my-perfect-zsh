@@ -1,6 +1,6 @@
 pkgbase = my-perfect-zsh
 	pkgdesc = Bootstrap installer for the My Perfect ZSH configuration
-	pkgver = 0.1.8
+	pkgver = 0.1.9
 	pkgrel = 1
 	url = https://github.com/GFardad/my-perfect-zsh
 	arch = any
@@ -10,7 +10,7 @@ pkgbase = my-perfect-zsh
 	depends = zsh
 	source = my-perfect-zsh
 	source = LICENSE
-	sha256sums = 54c690f2f79d4576111da9fc98b941eb5d2fa2ed78ebfaa204a77419a7aa1c34
+	sha256sums = a20dd8420e835d0d1fc4ecab99be126ffb09efa3ae1745610b47b3d02d38c924
 	sha256sums = 2b7169f1b8f4b6755ac94cc2c8379fb00501e6ed320c2433e43d0f1cf340901d
 
 pkgname = my-perfect-zsh
