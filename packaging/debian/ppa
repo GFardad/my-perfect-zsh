@@ -133,6 +133,9 @@ if [[ -n "$PRIVATE_KEY" ]]; then
     die 'GPG_PRIVATE_KEY is set but gpg is not installed'
   printf '%s\n' "$PRIVATE_KEY" | gpg --batch --import >/dev/null 2>&1 ||
     die 'gpg could not import GPG_PRIVATE_KEY'
+  # The signing key is needed only for import. Do not pass it to dput or any
+  # later child process.
+  unset PRIVATE_KEY GPG_PRIVATE_KEY
 fi
 
 if [[ -z "$KEY_ID" ]] && command -v gpg >/dev/null 2>&1; then

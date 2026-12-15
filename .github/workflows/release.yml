@@ -149,6 +149,11 @@ jobs:
           (cd dist && sha256sum "my-perfect-zsh-$TAG.tar.gz" \
             >"my-perfect-zsh-$TAG.tar.gz.sha256")
           ./packaging/debian/build --output dist
+          for artifact in dist/*.deb; do
+            [[ -f "$artifact" ]] || continue
+            (cd dist && sha256sum "$(basename -- "$artifact")" \
+              >"$(basename -- "$artifact").sha256")
+          done
       - name: Sign release artifacts
         env:
           GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
@@ -216,6 +221,7 @@ jobs:
     env:
       MIRROR_REMOTE: ${{ secrets.MIRROR_REMOTE }}
       MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
+      MIRROR_SSH_KNOWN_HOSTS: ${{ secrets.MIRROR_SSH_KNOWN_HOSTS }}
     steps:
       - name: Check for mirror credentials
         id: gate

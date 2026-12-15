@@ -164,6 +164,49 @@ if command -v gpg >/dev/null 2>&1; then
 else
   pass 'signed PPA source package skipped (gpg is unavailable)'
 fi
+
+# A supplied signing key must be imported for signing but not inherited by
+# dput or any later child process.
+if command -v gpg >/dev/null 2>&1; then
+  leak_home="$tmp/leak-gnupg"
+  mkdir -m 700 -- "$leak_home"
+  if GNUPGHOME="$leak_home" gpg --batch --passphrase '' --quick-gen-key \
+    'MPZ Leak Test <test@example.invalid>' ed25519 sign 0 >/dev/null 2>&1; then
+    key_file="$tmp/leak-key.asc"
+    GNUPGHOME="$leak_home" gpg --batch --armor --export-secret-keys \
+      'MPZ Leak Test <test@example.invalid>' >"$key_file" 2>/dev/null
+    import_home="$tmp/import-gnupg"
+    mkdir -m 700 -- "$import_home"
+    dput_log="$tmp/dput-env"
+    dput_shim="$tmp/dput-shim"
+    mkdir -p -- "$dput_shim"
+    cat >"$dput_shim/dput" <<'EOF'
+#!/usr/bin/env bash
+if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
+  printf 'present\n' >"${DPUT_ENV_LOG:?}"
+else
+  printf 'absent\n' >"${DPUT_ENV_LOG:?}"
+fi
+exit 0
+EOF
+    chmod 755 -- "$dput_shim/dput"
+    if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" \
+      GPG_KEY_ID='' PATH="$dput_shim:$PATH" DPUT_ENV_LOG="$dput_log" \
+      LAUNCHPAD_PPA='ppa:test/ppa' PPA_OUTPUT="$tmp/ppa-leak" \
+      "$builder" >"$tmp/leak.log" 2>&1; then
+      pass 'PPA builder imports a supplied signing key and uploads'
+      assert_eq 'absent' "$(<"$dput_log")" \
+        'PPA builder does not expose GPG_PRIVATE_KEY to dput'
+    else
+      fail 'PPA builder imports a supplied signing key and uploads'
+      sed -n '1,20p' "$tmp/leak.log" >&2
+    fi
+  else
+    pass 'PPA private-key upload path skipped (gpg key generation failed)'
+  fi
+else
+  pass 'PPA private-key upload path skipped (gpg is unavailable)'
+fi
 export GNUPGHOME="$tmp/gnupg"
 
 # Upload is gated: no dput means a clear failure and no upload attempt.

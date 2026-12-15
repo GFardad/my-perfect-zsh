@@ -21,15 +21,20 @@ done
 
 run_suite() {
   local label="$1"
+  local status=0
   shift
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
     printf '::notice::starting %s\n' "$label"
   fi
   if [[ -n "${MPZ_SUITE_TIMEOUT:-}" ]]; then
-    timeout -k 10 "$MPZ_SUITE_TIMEOUT" "$@"
+    timeout -k 10 "$MPZ_SUITE_TIMEOUT" "$@" || status=$?
   else
-    "$@"
+    "$@" || status=$?
   fi
+  if (( status == 124 || status == 137 )) && [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    printf '::error::%s exceeded MPZ_SUITE_TIMEOUT\n' "$label" >&2
+  fi
+  return "$status"
 }
 
 run_suite lint "$ROOT/scripts/lint"

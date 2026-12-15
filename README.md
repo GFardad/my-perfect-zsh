@@ -363,17 +363,22 @@ skips instead of failing the run:
 |---|---|---|
 | `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | `packaging/sign` signs every `dist/*` artifact and attaches the armored signature as `<artifact>.asc` | artifacts publish unsigned |
 | `AUR_SSH_KEY` | `packaging/aur-publish` pushes the refreshed `packaging/aur` files after a release from `main` or a dispatch without a tag | the AUR job skips, and tag republishing leaves the AUR unchanged |
-| `MIRROR_REMOTE` (optional `MIRROR_SSH_KEY`) | the `mirror` job pushes the release tag and `main` to the remote with `packaging/mirror-push` | the mirror job skips |
+| `MIRROR_REMOTE` (optional `MIRROR_SSH_KEY`; SSH remotes require `MIRROR_SSH_KNOWN_HOSTS`) | the `mirror` job pushes the release tag and `main` to the remote with `packaging/mirror-push` | the mirror job skips |
 | `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds the native source package for the release version and uploads it with `packaging/debian/ppa` | the PPA job skips |
+
+`MIRROR_SSH_KNOWN_HOSTS` contains the public `known_hosts` line for the mirror
+host. SSH mirror remotes fail closed without it instead of accepting a host key
+learned from the network.
 
 The signing step runs inside the release job before the GitHub release is
 published, so the `.asc` signatures are attached next to `.tar.gz`, `.sha256`,
-and `.deb` artifacts. The mirror job runs for every release, including a tag
-republish. The PPA job runs when the release bumped to a new version, and also
-when a tag is supplied to a manual dispatch so a failed upload can be retried;
-a tag push that merely republishes skips PPA to avoid a duplicate Launchpad
-source upload. With no secrets configured, a release still completes: artifacts
-stay unsigned, and every gated step or job posts a notice and skips.
+`.deb`, and `.deb.sha256` artifacts. The mirror job runs for every release,
+including a tag republish. The PPA job runs when the release bumped to a new
+version, and also when a tag is supplied to a manual dispatch so a failed
+upload can be retried; a tag push that merely republishes skips PPA to avoid a
+duplicate Launchpad source upload. With no secrets configured, a release still
+completes: artifacts stay unsigned, and every gated step or job posts a notice
+and skips.
 
 ## Distribution packages
 

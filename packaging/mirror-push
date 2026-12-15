@@ -4,13 +4,21 @@
 # MIRROR_REMOTE is required. MIRROR_BRANCH defaults to main. MIRROR_TAG is
 # pushed when set. MIRROR_SSH_KEY, supplied by the release workflow, is written
 # to a mode-600 temporary file, removed from the environment immediately, and
-# never printed.
+# never printed. SSH remotes require MIRROR_SSH_KNOWN_HOSTS so the host key is
+# pinned instead of learned from the network.
 set -euo pipefail
 set +x
 
 die() {
   printf 'mirror-push: %s\n' "$*" >&2
   exit 1
+}
+
+is_ssh_remote() {
+  case $remote in
+    ssh://*|git+ssh://*|ssh+git://*) return 0 ;;
+  esac
+  [[ $remote =~ ^[^/]+@[^/:]+:.+$ ]]
 }
 
 command -v git >/dev/null 2>&1 || die 'git is required but was not found'
@@ -37,21 +45,46 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ -n ${MIRROR_SSH_KEY:-} ]]; then
+ssh_remote=false
+key_file=''
+known_hosts_file=''
+if is_ssh_remote; then
+  ssh_remote=true
+  known_hosts=${MIRROR_SSH_KNOWN_HOSTS:-}
+  [[ -n $known_hosts ]] ||
+    die 'MIRROR_SSH_KNOWN_HOSTS is required for SSH mirror remotes'
   umask 077
   tmp=$(mktemp -d)
   chmod 700 "$tmp"
+  known_hosts_file=$tmp/known_hosts
+  printf '%s\n' "$known_hosts" >"$known_hosts_file"
+  chmod 600 "$known_hosts_file"
+  unset MIRROR_SSH_KNOWN_HOSTS known_hosts
+fi
+
+if [[ -n ${MIRROR_SSH_KEY:-} ]]; then
+  if [[ -z $tmp ]]; then
+    umask 077
+    tmp=$(mktemp -d)
+    chmod 700 "$tmp"
+  fi
   key_file=$tmp/mirror_ssh_key
   ssh_key=${MIRROR_SSH_KEY:-}
   printf '%s' "$ssh_key" >"$key_file"
   [[ $ssh_key == *$'\n' ]] || printf '\n' >>"$key_file"
   chmod 600 "$key_file"
   unset MIRROR_SSH_KEY ssh_key
+fi
 
-  printf -v GIT_SSH_COMMAND \
-    'ssh -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new' \
-    "$key_file"
-  export GIT_SSH_COMMAND
+if [[ $ssh_remote == true ]]; then
+  if [[ -n $key_file ]]; then
+    printf -v ssh_command 'ssh -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null' \
+      "$key_file" "$known_hosts_file"
+  else
+    printf -v ssh_command 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null' \
+      "$known_hosts_file"
+  fi
+  export GIT_SSH_COMMAND=$ssh_command
 fi
 
 refspecs=("HEAD:refs/heads/$branch")

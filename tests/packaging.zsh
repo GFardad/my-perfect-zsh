@@ -506,7 +506,7 @@ if command -v git >/dev/null 2>&1; then
   git -C "$mirror_seed" -c user.name=test -c user.email=test@example.invalid \
     tag -a v0.1.7 -m 'Release v0.1.7'
   if (
-    cd "$mirror_seed" && unset MIRROR_SSH_KEY MIRROR_BRANCH
+    cd "$mirror_seed" && unset MIRROR_SSH_KEY MIRROR_SSH_KNOWN_HOSTS MIRROR_BRANCH
     MIRROR_REMOTE="$mirror_remote" MIRROR_TAG=v0.1.7 \
       "$ROOT/packaging/mirror-push" >/dev/null 2>&1
   ); then
@@ -530,6 +530,17 @@ if command -v git >/dev/null 2>&1; then
   fi
   assert_contains "$missing_remote_output" 'MIRROR_REMOTE' \
     'mirror-push names MIRROR_REMOTE in the error'
+  missing_host_output=$(cd "$mirror_seed" &&
+    unset MIRROR_SSH_KEY MIRROR_SSH_KNOWN_HOSTS &&
+    MIRROR_REMOTE='git@example.invalid:repo' "$ROOT/packaging/mirror-push" 2>&1)
+  missing_host_rc=$?
+  if ((missing_host_rc != 0)); then
+    pass 'mirror-push rejects an SSH remote without a pinned host key'
+  else
+    fail 'mirror-push rejects an SSH remote without a pinned host key'
+  fi
+  assert_contains "$missing_host_output" 'MIRROR_SSH_KNOWN_HOSTS' \
+    'mirror-push names MIRROR_SSH_KNOWN_HOSTS in the error'
 else
   pass 'mirror-push skipped (git is unavailable)'
 fi

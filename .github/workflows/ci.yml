@@ -36,6 +36,10 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The packaging suite exercises the tagged bootstrap path; a shallow
+          # checkout would silently skip it because no tags are present.
+          fetch-depth: 0
       - name: Set up
         uses: ./.github/actions/setup
       - name: Run the suite
