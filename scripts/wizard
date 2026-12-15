@@ -351,8 +351,11 @@ normalize_history_file() {
     printf 'history_file must be an absolute path\n'
     return 1
   fi
+  # Double quotes stay literal inside the generated single-quoted assignment;
+  # a single quote would close it, and control characters cannot be represented
+  # in the managed file.
   if [[ "$value" == *"'"* || "$value" == *[[:cntrl:]]* ]]; then
-    printf 'history_file cannot contain a quote or control character\n'
+    printf 'history_file cannot contain a single quote or control character\n'
     return 1
   fi
   printf '%s' "$value"
@@ -1224,8 +1227,8 @@ expected_probe_lines() {
       p10k_exec_time_threshold) printf 'P_EXEC_THRESHOLD=%s\n' "$value" ;;
       p10k_context_template) printf 'P_CONTEXT_TPL=%s\n' "$value" ;;
       p10k_time_format) printf 'P_TIME_FMT=%s\n' "$value" ;;
-        # HISTFILE is proven by the source-level check only: a runtime boot
-        # with the user's real history path would read and append that file.
+        # HISTFILE is compared separately: validate_runtime adds the pinned
+        # sandbox history path and expects it to survive startup.
     esac
   done
 }
@@ -1242,6 +1245,15 @@ validate_sourceable() {
   fi
 }
 
+# Quote a value for a Zsh single-quoted assignment. Inside single quotes only
+# the quote itself is special, so emit it as '\'' and keep every other byte
+# (including double quotes and metacharacters) literal.
+shell_single_quote() {
+  local value="$1" escaped
+  escaped=${value//"'"/"'\\''"}
+  printf "'%s'" "$escaped"
+}
+
 # Start the real runtime with the candidate installed in an isolated home and
 # verify it starts without failure and keeps every managed value.
 validate_runtime() {
@@ -1253,18 +1265,31 @@ validate_runtime() {
     [[ -n "$line" ]] && expected+=("$line")
   done < <(expected_probe_lines)
 
+  # With a staged candidate the runtime must end up on the sandbox history
+  # file: that proves the validation pin overrode any candidate HISTFILE. A
+  # control character in the path would span probe lines, so the exact match is
+  # skipped there; the local.d pin still applies.
+  if [[ -n "$staged" && "$TEMP_DIR" != *[[:cntrl:]]* ]]; then
+    expected+=("HFILE=$TEMP_DIR/history")
+  fi
+
   local home="$TEMP_DIR/home" config="$TEMP_DIR/config" cache="$TEMP_DIR/cache"
   local state="$TEMP_DIR/state" data="$TEMP_DIR/data" zdotdir="$TEMP_DIR/zdot"
-  mkdir -p "$home" "$config/my-perfect-zsh/local.d" "$cache" "$state" "$data" "$zdotdir"
+  local local_dir="$config/my-perfect-zsh/local.d"
+  local validation_file="$local_dir/zz-wizard-validation.zsh"
+  mkdir -p "$home" "$local_dir" "$cache" "$state" "$data" "$zdotdir"
   if [[ -n "$staged" ]]; then
-    cp -- "$staged" "$config/my-perfect-zsh/local.d/$MANAGED_NAME" || \
+    cp -- "$staged" "$local_dir/$MANAGED_NAME" || \
       die "could not stage the candidate in $config"
-    chmod 600 "$config/my-perfect-zsh/local.d/$MANAGED_NAME"
-    # The candidate may name the user's real HISTFILE. The validation shell is
-    # interactive, so pin the sandbox copy to its own history file and never
-    # read or append the user's history.
-    sed -i "s|^typeset -g HISTFILE=.*\$|typeset -g HISTFILE='$TEMP_DIR/history'|" \
-      "$config/my-perfect-zsh/local.d/$MANAGED_NAME"
+    chmod 600 "$local_dir/$MANAGED_NAME"
+    # The candidate may name the user's real HISTFILE. The runtime sources
+    # local.d in lexical order, so a validation file that sorts after the
+    # candidate pins the sandbox history without editing the candidate. The
+    # path is quoted for Zsh instead of spliced with sed, so TMPDIR
+    # metacharacters stay literal.
+    printf 'typeset -g HISTFILE=%s\n' "$(shell_single_quote "$TEMP_DIR/history")" \
+      >"$validation_file" || die "could not write $validation_file"
+    chmod 600 "$validation_file"
   fi
   ln -s "$ROOT/.zshrc" "$zdotdir/.zshrc" || die "could not link the runtime startup file"
   ln -s "$ROOT/.zshenv" "$zdotdir/.zshenv" || die "could not link the runtime environment file"

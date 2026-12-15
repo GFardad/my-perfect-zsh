@@ -57,16 +57,30 @@ require_root() { [[ -d "$ROOT/modules" ]] || die "this is not a My Perfect ZSH r
 require_script() { [[ -r "$1" ]] || die "missing $1"; }
 
 # The roots a restore may write to: HOME and the XDG directories the shell
-# runtime reads. A path is owned when it sits inside one of them.
+# runtime reads. Both the destination and the roots are canonicalized, so `..`
+# and a symlinked parent cannot escape a root; a missing leaf stays valid when
+# its existing ancestors resolve inside one.
 path_is_owned() {
-  local path="$1" root
-  for root in \
-    "$HOME" \
-    "${XDG_CONFIG_HOME:-$HOME/.config}" \
-    "${XDG_STATE_HOME:-$HOME/.local/state}" \
-    "${XDG_DATA_HOME:-$HOME/.local/share}" \
-    "${XDG_CACHE_HOME:-$HOME/.cache}"; do
-    [[ "$path" == "$root" || "$path" == "$root"/* ]] && return 0
+  local target="${1:-}" root resolved candidate
+  local -a roots=(
+    "$HOME"
+    "${XDG_CONFIG_HOME:-$HOME/.config}"
+    "${XDG_STATE_HOME:-$HOME/.local/state}"
+    "${XDG_DATA_HOME:-$HOME/.local/share}"
+    "${XDG_CACHE_HOME:-$HOME/.cache}"
+  )
+  local -a resolved_roots=()
+  [[ -n "$target" ]] || return 1
+  candidate=$(realpath -m -- "$target" 2>/dev/null) || return 1
+  for root in "${roots[@]}"; do
+    [[ -n "$root" ]] || continue
+    resolved=$(realpath -m -- "$root" 2>/dev/null) || continue
+    # A managed root itself is never a writable destination.
+    [[ "$candidate" == "$resolved" ]] && return 1
+    resolved_roots+=("$resolved")
+  done
+  for resolved in "${resolved_roots[@]}"; do
+    [[ "$candidate" == "${resolved%/}"/* ]] && return 0
   done
   return 1
 }
@@ -324,7 +338,7 @@ cmd_restore_show() {
 }
 
 resolve_snapshot_dir() {
-  local id="${1:-latest}"
+  local id="${1:-latest}" id_pattern='^[A-Za-z0-9][A-Za-z0-9._-]*$'
   if [[ "$id" == latest ]]; then
     local dir found=''
     for dir in "$SNAPSHOT_ROOT"/*(/N); do
@@ -335,10 +349,50 @@ resolve_snapshot_dir() {
     print -r -- "$found"
     return 0
   fi
+  # The id is a directory name, never a path: `.` and `..` are not snapshots.
+  [[ "$id" =~ $id_pattern ]] || die "invalid snapshot id '$id'"
   local candidate="$SNAPSHOT_ROOT/$id"
-  [[ "$id" == */* ]] && die "invalid snapshot id '$id'"
   [[ -d "$candidate" && -r "$candidate/manifest" ]] || die "no such restore point '$id'; list them with: $PROGRAM restore list"
   print -r -- "$candidate"
+}
+
+# A manifest file name must stay under the snapshot's files/ tree: no absolute
+# path, empty component, or `.`/`..` component.
+manifest_rel_is_safe() {
+  local rel="${1:-}" part
+  local -a parts
+  [[ -n "$rel" && "$rel" != /* ]] || return 1
+  parts=("${(@s:/:)rel}")
+  for part in "${parts[@]}"; do
+    [[ -n "$part" && "$part" != '.' && "$part" != '..' ]] || return 1
+  done
+  return 0
+}
+
+# The snapshot store is untrusted input: validate the whole manifest before the
+# pre-restore snapshot or any live write, and fail closed on the first defect.
+preflight_snapshot() {
+  local dir="$1" rel dest mode sum actual stored
+  local tree_rel tree_dest
+  [[ -r "$dir/manifest" ]] || die "cannot read the snapshot manifest for ${dir:t}"
+
+  while IFS=$'\t' read -r rel dest mode sum; do
+    manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe file name '$rel'"
+    path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    stored="$dir/files/$rel"
+    [[ -f "$stored" && -r "$stored" ]] || die "snapshot ${dir:t} is missing readable content for '$rel'"
+    if ! actual=$(sha256sum < "$stored"); then
+      die "cannot checksum snapshot content '$rel'"
+    fi
+    actual=${actual%% *}
+    [[ "$actual" == "$sum" ]] || die "snapshot ${dir:t} has a checksum mismatch for '$rel'"
+    [[ "$mode" == [0-7][0-7][0-7] || "$mode" == [0-7][0-7][0-7][0-7] ]] || die "snapshot ${dir:t} has an invalid mode '$mode' for '$rel'"
+  done < <(snapshot_file_entries "$dir")
+
+  while IFS=$'\t' read -r tree_rel tree_dest; do
+    path_is_owned "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
+  done < <(snapshot_tree_entries "$dir")
+  return 0
 }
 
 restore_by_id() {
@@ -346,26 +400,42 @@ restore_by_id() {
   dir=$(resolve_snapshot_dir "$dir")
   local id=${dir:t}
 
+  # Fail closed before the pre-restore snapshot and before any live write.
+  preflight_snapshot "$dir"
+
   # Every restore snapshot first: reverting is itself recoverable.
   LABEL="auto-before-restore-of-$id"
   local guard
   guard=$(create_snapshot) || die 'the pre-restore snapshot failed; nothing was changed'
   ok "current state saved as restore point $guard"
 
-  # A restore may only write inside the directories the shell configuration
-  # actually owns: HOME, and the XDG roots the runtime reads. Anything else is
-  # a manifest this program did not write.
-  local rel dest mode sum tmpdest parent
+  local rel dest mode sum tmpdest parent actual
   while IFS=$'\t' read -r rel dest mode sum; do
     parent="${dest:h}"
-    if ! path_is_owned "$dest"; then
-      die "refusing to write outside the managed roots: $dest"
+    mkdir -p -- "$parent" || die "cannot create $parent; pre-restore state is in snapshot $guard"
+    tmpdest=$(mktemp "$parent/.mpz-restore.XXXXXX") || die "cannot create a temporary file in $parent; pre-restore state is in snapshot $guard"
+    if ! cp -p -- "$dir/files/$rel" "$tmpdest"; then
+      rm -f -- "$tmpdest"
+      die "cannot stage $dest; pre-restore state is in snapshot $guard"
     fi
-    mkdir -p "$parent"
-    tmpdest=$(mktemp "$parent/.mpz-restore.XXXXXX")
-    cp -p -- "$dir/files/$rel" "$tmpdest"
-    chmod "$mode" "$tmpdest"
-    mv -fT -- "$tmpdest" "$dest"
+    if ! chmod -- "$mode" "$tmpdest"; then
+      rm -f -- "$tmpdest"
+      die "cannot set mode $mode on $dest; pre-restore state is in snapshot $guard"
+    fi
+    # Re-check the staged bytes: a mismatch must never reach the live file.
+    if ! actual=$(sha256sum < "$tmpdest"); then
+      rm -f -- "$tmpdest"
+      die "cannot checksum staged content for $dest; pre-restore state is in snapshot $guard"
+    fi
+    actual=${actual%% *}
+    if [[ "$actual" != "$sum" ]]; then
+      rm -f -- "$tmpdest"
+      die "snapshot content changed while restoring $dest; pre-restore state is in snapshot $guard"
+    fi
+    if ! mv -fT -- "$tmpdest" "$dest"; then
+      rm -f -- "$tmpdest"
+      die "cannot write $dest; pre-restore state is in snapshot $guard"
+    fi
   done < <(snapshot_file_entries "$dir")
 
   # Prune files the snapshot did not know about, so a revert is a real revert.
@@ -373,7 +443,7 @@ restore_by_id() {
   local -A keep=()
   while IFS=$'\t' read -r tree_rel tree_dest; do
     [[ -d "$tree_dest" ]] || continue
-    path_is_owned "$tree_dest" || continue
+    path_is_owned "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
     keep=()
     while IFS=$'\t' read -r rel dest mode sum; do
       [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
@@ -581,10 +651,20 @@ cmd_link_command() {
       die "$COMMAND_LINK exists and is not a symlink; move it and rerun"
     fi
   fi
-  mkdir -p "${COMMAND_LINK:h}"
-  local tmp
-  tmp=$(mktemp -u "$COMMAND_LINK.mpz.XXXXXX")
-  ln -s -- "$ROOT/scripts/mpz" "$tmp" && mv -fT -- "$tmp" "$COMMAND_LINK"
+  mkdir -p -- "${COMMAND_LINK:h}"
+  # Stage the link in a private directory beside the target, then rename it
+  # into place atomically; a failed step removes the staging directory.
+  local staging
+  staging=$(mktemp -d "${COMMAND_LINK:h}/.mpz-link.XXXXXX") || die "could not create a staging directory for $COMMAND_LINK"
+  if ! ln -s -- "$ROOT/scripts/mpz" "$staging/mpz"; then
+    rm -rf -- "$staging"
+    die "could not create the command link"
+  fi
+  if ! mv -fT -- "$staging/mpz" "$COMMAND_LINK"; then
+    rm -rf -- "$staging"
+    die "could not move the command link into place: $COMMAND_LINK"
+  fi
+  rm -rf -- "$staging"
   ok "created $COMMAND_LINK -> $ROOT/scripts/mpz"
 }
 

@@ -119,7 +119,7 @@ PLAN_HOME="$TEMP_ROOT/plan-home"
 PLAN_CONFIG="$TEMP_ROOT/plan-config"
 PLAN_STATE="$TEMP_ROOT/plan-state"
 mkdir -p "$PLAN_HOME"
-printf 'existing zshrc\n' > "$PLAN_HOME/.zshrc"
+printf 'existing zshrc\n' >"$PLAN_HOME/.zshrc"
 PLAN_OUTPUT=$(HOME="$PLAN_HOME" XDG_CONFIG_HOME="$PLAN_CONFIG" \
   XDG_STATE_HOME="$PLAN_STATE" XDG_DATA_HOME="$TEMP_ROOT/plan-data" \
   XDG_CACHE_HOME="$TEMP_ROOT/plan-cache" "$MPZ" plan 2>&1)
@@ -165,11 +165,11 @@ assert_eq 1 "$?" 'plan rejects the unsupported apply flag'
 # package mapping are stable without consulting the host package manager.
 PLAN_FIXTURE="$TEMP_ROOT/fake-bin"
 mkdir -p "$PLAN_FIXTURE"
-cat > "$PLAN_FIXTURE/os-release" <<'EOF'
+cat >"$PLAN_FIXTURE/os-release" <<'EOF'
 ID=debian
 PRETTY_NAME="Debian Test"
 EOF
-cat > "$PLAN_FIXTURE/uname" <<'EOF'
+cat >"$PLAN_FIXTURE/uname" <<'EOF'
 #!/bin/sh
 printf 'Linux\\n'
 EOF
@@ -276,6 +276,55 @@ run_mpz restore "$SNAPSHOT_ID" >/dev/null 2>&1
 assert_eq 1 "$?" 'a restore outside the managed roots fails'
 assert_eq 'should never be written' "$(<"$OUTSIDE/target")" \
   'the refused restore did not write outside the managed roots'
+
+# Steam 6: a symlinked parent under HOME that points outside the managed roots
+# must not carry a restore write out with it.
+SYMLINK_SNAP="$SNAPSHOTS/symlink-escape"
+SYMLINK_OUTSIDE="$TEMP_ROOT/symlink-outside"
+mkdir -p "$SYMLINK_SNAP/files/shell" "$SYMLINK_OUTSIDE"
+printf 'outside original\n' >"$SYMLINK_OUTSIDE/target"
+printf 'snapshot content\n' >"$SYMLINK_SNAP/files/shell/target"
+ln -s -- "$SYMLINK_OUTSIDE" "$SANDBOX/linked-out"
+printf 'file\tshell/target\t%s\t644\t%s\n' \
+  "$SANDBOX/linked-out/target" \
+  "$(sha256sum <"$SYMLINK_SNAP/files/shell/target" | cut -d' ' -f1)" \
+  >"$SYMLINK_SNAP/manifest"
+run_mpz restore symlink-escape >/dev/null 2>&1
+assert_eq 1 "$?" 'a restore through a symlinked parent outside the roots fails'
+assert_eq 'outside original' "$(<"$SYMLINK_OUTSIDE/target")" \
+  'the refused symlink-parent restore left the outside file unchanged'
+
+# Steam 7: a manifest with missing content or a wrong checksum fails during
+# preflight, before the pre-restore snapshot and before any live write.
+LIVE_MARKER='live file that must survive preflight'
+printf '%s\n' "$LIVE_MARKER" >"$SANDBOX/.zshrc"
+
+MISSING_SNAP="$SNAPSHOTS/missing-content"
+mkdir -p "$MISSING_SNAP/files/shell"
+printf 'file\tshell/.zshrc\t%s\t644\t%s\n' "$SANDBOX/.zshrc" \
+  "$(printf 'recorded content\n' | sha256sum | cut -d' ' -f1)" \
+  >"$MISSING_SNAP/manifest"
+run_mpz restore missing-content >/dev/null 2>&1
+assert_eq 1 "$?" 'a restore with missing snapshot content fails'
+assert_eq "$LIVE_MARKER" "$(<"$SANDBOX/.zshrc")" \
+  'a missing-content restore leaves the live file unchanged'
+assert_eq '' "$(find "$SNAPSHOTS" -maxdepth 1 -name '*-auto-before-restore-of-missing-content' -print)" \
+  'preflight fails before the pre-restore snapshot'
+
+BAD_SUM_SNAP="$SNAPSHOTS/bad-checksum"
+mkdir -p "$BAD_SUM_SNAP/files/shell"
+printf 'different content\n' >"$BAD_SUM_SNAP/files/shell/.zshrc"
+printf 'file\tshell/.zshrc\t%s\t644\t%s\n' "$SANDBOX/.zshrc" \
+  "$(printf 'not the stored content\n' | sha256sum | cut -d' ' -f1)" \
+  >"$BAD_SUM_SNAP/manifest"
+run_mpz restore bad-checksum >/dev/null 2>&1
+assert_eq 1 "$?" 'a restore with a wrong recorded checksum fails'
+assert_eq "$LIVE_MARKER" "$(<"$SANDBOX/.zshrc")" \
+  'a checksum mismatch leaves the live file unchanged'
+
+# Steam 8: a snapshot id is a name, never a path or a traversal.
+run_mpz restore .. >/dev/null 2>&1
+assert_eq 1 "$?" 'restore rejects the .. traversal id'
 
 print -r -- "mpz: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

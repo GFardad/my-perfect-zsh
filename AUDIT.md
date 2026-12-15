@@ -99,7 +99,8 @@ modules/history-ui.zsh        Atuin and autosuggestions
 modules/prompt.zsh            Powerlevel10k
 modules/lazy-tools.zsh        one-shot wrappers
 modules/keys.zsh              final reserved-key enforcement
-modules/syntax.zsh            fast-syntax-highlighting, sourced last
+modules/syntax.zsh            fast-syntax-highlighting
+modules/word-motion.zsh       word motion, shift-selection, clipboard copy/paste
 config/p10k.zsh               compact prompt policy
 config/atuin/config.toml      privacy-safe defaults
 deps.lock                     exact source and tool versions
@@ -191,7 +192,9 @@ curl, and wget are not executed during startup.
 7. [x] Machine-specific behavior lives under
    `~/.config/my-perfect-zsh/`.
 8. [x] Missing optional tools degrade without diagnostics.
-9. [x] The sole syntax highlighter is sourced after all custom widgets.
+9. [x] The sole syntax highlighter is sourced after the reserved-key widgets
+    and before word motion, so its ZLE widget wrapping does not wrap the
+    editing and clipboard widgets.
 10. [x] Smoke, installer, PTY, privacy, and performance checks reproduce the
     claims.
 11. [x] Installation and rollback preserve previous startup files, including

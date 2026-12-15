@@ -36,16 +36,19 @@ system packages it can (prompting before `sudo`), installs the pinned
 dependencies, applies the privacy-safe Atuin settings, and asks how to treat an
 existing configuration:
 
-| Choice | Effect |
+| `--migration` value | Effect |
 |---|---|
 | `replace` | backs up `~/.zshrc`/`~/.zshenv` and relinks them to this repository |
-| `replace + keybinds` | the same, and migrates your `bindkey` lines into `local.d/10-migrated.zsh` |
-| `replace + keybinds + aliases` | the same, and also migrates aliases, exports, and options |
+| `replace-plus-keys` (`replace + keybinds`) | the same, and migrates your `bindkey` lines into `local.d/10-migrated.zsh` |
+| `replace-plus-all` (`replace + keybinds + aliases`) | the same, and also migrates aliases, exports, and options |
 | `keep` | installs everything except the startup files; your config is untouched |
 
-Backups are written as `~/.zshrc.pre-mpz` inside `$HOME` (timestamped on
-collision), so `scripts/uninstall` restores them. `--dry-run` prints the plan
-without changing anything; `--yes` runs unattended.
+Backups of replaced startup files use preferred `~/.zshrc.pre-mpz` and
+`~/.zshenv.pre-mpz` paths inside `$HOME`. When a preferred path already exists,
+the installer creates a timestamped, collision-proof `.pre-mpz...` path instead
+of overwriting it. The backup path is recorded, and `scripts/uninstall`
+restores it (falling back to the preferred path when no record exists).
+`--dry-run` prints the plan without changing anything; `--yes` runs unattended.
 
 Migrated bindkeys land below `modules/keys.zsh`, which reasserts its owned
 keys afterwards. A bindkey you had for one of those keys (`Ctrl-R`, `Ctrl-T`,
@@ -146,11 +149,13 @@ symbols stay inside the word they sit in: `foo/bar_baz`, `--flag=x`,
 | `Alt-Shift-C` / `Ctrl-Insert` | copy the active selection to the system clipboard (selection stays active) |
 | `Alt-Shift-V` / `Ctrl-Shift-Insert` / `Alt-Insert` | paste the system clipboard literally at the cursor |
 
-Every common terminal spelling of those keys is bound in the `emacs`, `viins`,
-`vicmd`, and `main` keymaps, so the shell edits identically across modes. The
-plain arrows clear an active selection instead of extending it. Paste strips
-only a single trailing newline while keeping interior newlines and moves the
-cursor to the end of the inserted text.
+Every common terminal spelling of the motion, selection, and kill keys is bound
+in the `emacs`, `viins`, and `vicmd` keymaps. `main` is Zsh's alias for `emacs`,
+so it inherits those bindings; the clipboard copy and paste sequences are also
+bound explicitly in `main`. The shell therefore edits consistently across
+modes. The plain arrows clear an active selection instead of extending it.
+Paste strips only a single trailing newline while keeping interior newlines and
+moves the cursor to the end of the inserted text.
 
 Clipboard backend detection runs lazily on first use and is cached for the
 session (zero startup cost): Wayland (`wl-copy`/`wl-paste`) is preferred when

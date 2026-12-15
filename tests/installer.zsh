@@ -99,6 +99,20 @@ run_install() {
     "$ROOT/scripts/install" --no-deps "$@"
 }
 
+run_installer() {
+  local home="$1"
+  local config="$2"
+  shift 2
+  env -u ATUIN_CONFIG_DIR \
+    HOME="$home" \
+    XDG_CONFIG_HOME="$config" \
+    XDG_CACHE_HOME="$home/.cache" \
+    XDG_STATE_HOME="$home/.local/state" \
+    XDG_DATA_HOME="$home/.local/share" \
+    ATUIN_HOME="$home/.local/share/atuin" \
+    "$ROOT/scripts/installer" --no-system-deps --no-vendor --yes "$@"
+}
+
 # Atuin-specific cases require the tested binary. The runtime and installer
 # remain valid without it, so the rest of the installer suite still runs.
 if (($+commands[atuin])); then
@@ -594,6 +608,72 @@ HOME="$CASE_ROOT/home" XDG_CONFIG_HOME="$CASE_ROOT/config" \
   "$ROOT/scripts/uninstall" >/dev/null 2>&1
 assert_eq 'latest zshrc' "$(<"$CASE_ROOT/home/.zshrc")" \
   'uninstaller restores the most recent collision-proof backup'
+
+# The --no-vendor relink path must record the backup it actually created. The
+# preferred ~/.zshrc.pre-mpz path is a dangling symlink here, so the installer
+# falls back to a collision-proof filename; recording the preferred path would
+# make uninstall replace ~/.zshrc with that dangling symlink.
+CASE_ROOT="$TEMP_ROOT/no-vendor-backup-collision"
+mkdir -p "$CASE_ROOT/home"
+printf 'no-vendor zshrc\n' >"$CASE_ROOT/home/.zshrc"
+ln -s "$CASE_ROOT/home/missing-preferred-backup" "$CASE_ROOT/home/.zshrc.pre-mpz"
+NO_VENDOR_OUTPUT=$(run_installer "$CASE_ROOT/home" "$CASE_ROOT/config" \
+  --migration replace 2>&1)
+NO_VENDOR_RC=$?
+assert_eq 0 "$NO_VENDOR_RC" 'installer --no-vendor relinks the startup files'
+assert_not_contains "$NO_VENDOR_OUTPUT" 'error:' \
+  '--no-vendor install emits no errors'
+NO_VENDOR_RECORD="$CASE_ROOT/config/my-perfect-zsh/rollback-.zshrc-path"
+NO_VENDOR_BACKUP=$(<"$NO_VENDOR_RECORD")
+if [[ "$NO_VENDOR_BACKUP" == "$CASE_ROOT/home/.zshrc.pre-mpz".* ]]; then
+  pass '--no-vendor rollback record names the collision-proof backup'
+else
+  fail "--no-vendor rollback record names the collision-proof backup (got '$NO_VENDOR_BACKUP')"
+fi
+assert_eq 'no-vendor zshrc' "$(<"$NO_VENDOR_BACKUP")" \
+  '--no-vendor backup preserves the previous .zshrc'
+assert_eq "$ROOT/.zshrc" "$(readlink -- "$CASE_ROOT/home/.zshrc")" \
+  '--no-vendor install relinks .zshrc to the repository'
+
+NO_VENDOR_ROLLBACK=$(HOME="$CASE_ROOT/home" \
+  XDG_CONFIG_HOME="$CASE_ROOT/config" "$ROOT/scripts/uninstall" 2>&1)
+NO_VENDOR_ROLLBACK_RC=$?
+assert_eq 0 "$NO_VENDOR_ROLLBACK_RC" 'uninstaller restores the --no-vendor backup'
+assert_eq 'no-vendor zshrc' "$(<"$CASE_ROOT/home/.zshrc")" \
+  'uninstaller restores the --no-vendor backup content'
+if [[ ! -L "$CASE_ROOT/home/.zshrc" ]]; then
+  pass 'uninstaller restores a regular .zshrc instead of a dangling symlink'
+else
+  fail 'uninstaller restores a regular .zshrc instead of a dangling symlink'
+fi
+if [[ -L "$CASE_ROOT/home/.zshrc.pre-mpz" ]]; then
+  pass 'uninstaller leaves the dangling preferred backup path untouched'
+else
+  fail 'uninstaller leaves the dangling preferred backup path untouched'
+fi
+
+# A recorded rollback path that is a dangling symlink is refused instead of
+# being restored over the startup file.
+CASE_ROOT="$TEMP_ROOT/dangling-record-backup"
+mkdir -p "$CASE_ROOT/home" "$CASE_ROOT/config/my-perfect-zsh"
+ln -s "$ROOT/.zshrc" "$CASE_ROOT/home/.zshrc"
+ln -s "$CASE_ROOT/home/missing-backup-target" "$CASE_ROOT/home/.zshrc.pre-mpz.dangling"
+printf '%s\n' "$CASE_ROOT/home/.zshrc.pre-mpz.dangling" > \
+  "$CASE_ROOT/config/my-perfect-zsh/rollback-.zshrc-path"
+DANGLING_RECORD_OUTPUT=$(HOME="$CASE_ROOT/home" \
+  XDG_CONFIG_HOME="$CASE_ROOT/config" "$ROOT/scripts/uninstall" 2>&1)
+DANGLING_RECORD_RC=$?
+assert_eq 1 "$DANGLING_RECORD_RC" \
+  'uninstaller refuses a dangling recorded backup'
+assert_contains "$DANGLING_RECORD_OUTPUT" 'refusing dangling symlink backup' \
+  'dangling recorded backup reports a clear error'
+assert_eq "$ROOT/.zshrc" "$(readlink -- "$CASE_ROOT/home/.zshrc")" \
+  'dangling recorded backup leaves the current startup link unchanged'
+if [[ -L "$CASE_ROOT/home/.zshrc.pre-mpz.dangling" ]]; then
+  pass 'uninstaller does not consume the dangling recorded backup'
+else
+  fail 'uninstaller does not consume the dangling recorded backup'
+fi
 
 print -r -- "installer: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

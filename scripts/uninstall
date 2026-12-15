@@ -49,6 +49,12 @@ restore_startup_file() {
   fi
 
   if [[ -e "$backup" || -L "$backup" ]]; then
+    if [[ -L "$backup" && ! -e "$backup" ]]; then
+      printf 'uninstall: refusing dangling symlink backup %s; leaving %s unchanged\n' \
+        "$backup" "$current" >&2
+      STATUS=1
+      return 0
+    fi
     local temporary_dir temporary
     temporary_dir=$(mktemp -d "$(dirname -- "$current")/.mpz-restore.XXXXXX")
     temporary="$temporary_dir/startup"

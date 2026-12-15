@@ -19,6 +19,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ZSH = shutil.which("zsh") or "/usr/bin/zsh"
 ATUIN = shutil.which("atuin")
 ATUIN_SESSION = "00000000-0000-4000-8000-000000000001"
+# Startup is CPU-bound (compinit, Atuin, prompt) and this suite may run on a
+# loaded builder. Keep the bound finite but generous; functional ZLE waits stay
+# at the normal shorter timeout.
+STARTUP_TIMEOUT = float(os.environ.get("MPZ_PTY_STARTUP_TIMEOUT", "30"))
 
 
 class PtyFailure(RuntimeError):
@@ -262,7 +266,7 @@ print -r -- PTY_PROBE_READY
         output = bytearray()
         try:
             os.write(fd, b'print -r -- PTY""_READY\r')
-            read_until(fd, output, b"PTY_READY")
+            read_until(fd, output, b"PTY_READY", timeout=STARTUP_TIMEOUT)
             drain(fd, output, 0.2)
 
             # Instrument ZLE before the privacy checks so the literal-tab probe

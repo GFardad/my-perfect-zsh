@@ -246,12 +246,16 @@ repeated concatenation.
 startup files. Preview is the default; `--apply` is required before anything is
 written, so every change is reviewed before it lands.
 
-Four settings are managed: history size (`HISTSIZE`), the autosuggestion
-highlight style (`ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE`), and the left and right
-Powerlevel10k prompt element lists. Values are validated before any write: a
-history size must be a positive integer inside a fixed bound, a highlight style
-must be a literal that stays safe inside the generated double quotes, and prompt
-elements must be Powerlevel10k names.
+Managed fields cover the Zsh history parameters and history file (`HISTSIZE`,
+`SAVEHIST`, `HISTFILE`), the autosuggestion highlight style, the word-motion and
+clipboard knobs, Powerlevel10k settings, and Atuin settings. The field registry
+in `scripts/wizard` is the source of truth for the exact fields and accepted
+values.
+
+Every value is validated before any write, with the registry defining each
+field's domain: for example, a history size must be a positive integer inside a
+fixed bound, a highlight style must be a literal that stays safe inside the
+generated double quotes, and prompt elements must be Powerlevel10k names.
 
 The proposed file is staged and validated in an isolated Zsh before publication.
 Sourcing must be silent, and the real runtime must start from an isolated HOME

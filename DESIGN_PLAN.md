@@ -26,7 +26,8 @@ modules/
   prompt.zsh                  Powerlevel10k
   lazy-tools.zsh              thefuck, extract, sysinfo
   keys.zsh                    final binding table
-  syntax.zsh                  fast-syntax-highlighting, sourced last
+  syntax.zsh                  fast-syntax-highlighting
+  word-motion.zsh             word motion, shift-selection, clipboard copy/paste
 config/
   p10k.zsh                    compact prompt policy
   atuin/config.toml           privacy-safe defaults
@@ -127,7 +128,15 @@ tested version. Startup performs no version checks.
 
 12. **Syntax**
     - Seed fast-syntax-highlighting's optional theme locally.
-    - Source the sole highlighter last.
+    - Source the sole highlighter before word motion.
+
+13. **Word motion**
+    - Bind word-motion and selection widgets in emacs (including its `main`
+      alias), vi-insert, and vi-command; bind clipboard copy/paste explicitly
+      in those keymaps and in `main`.
+    - Detect and cache the clipboard backend lazily on first use.
+    - Source after the highlighter so its ZLE widget wrapping does not wrap
+      the `mpz-*` editing and clipboard widgets.
 
 ## Explicit key ownership
 

@@ -85,6 +85,14 @@ Description: bootstrap installer for the My Perfect ZSH configuration
  directory. The configuration itself stays user-owned and self-updating.
 EOF
 
+# A restrictive umask leaves mktemp and the staging directories at 0700, which
+# dpkg-deb rejects ("control directory has bad permissions"). Normalize every
+# packaged directory and the control file, including the staging root that tar
+# records as the archive's "./" entry.
+chmod 0755 "$work" "$work/usr" "$work/usr/bin" "$work/usr/share" \
+  "$work/usr/share/doc" "$work/usr/share/doc/my-perfect-zsh" "$work/DEBIAN"
+chmod 0644 "$work/DEBIAN/control"
+
 package="$output/my-perfect-zsh_${version}-1_all.deb"
 dpkg-deb --root-owner-group --build "$work" "$package" >/dev/null
 printf '%s\n' "$package"

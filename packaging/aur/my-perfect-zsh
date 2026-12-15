@@ -84,12 +84,26 @@ if [[ -d "$destination/.git" ]]; then
       warn "could not switch $destination to v$version"
     fi
   fi
-elif [[ -e "$destination" ]]; then
+elif [[ -e "$destination" || -L "$destination" ]]; then
   die "$destination exists but is not a git checkout"
 else
-  mkdir -p -- "$(dirname -- "$destination")"
-  git clone --quiet --depth 1 --branch "v$version" "$url" "$destination" ||
+  parent=$(dirname -- "$destination")
+  mkdir -p -- "$parent"
+  staging=$(mktemp -d "$parent/.my-perfect-zsh.clone.XXXXXX") ||
+    die "cannot create a staging directory in $parent"
+  if ! git clone --quiet --depth 1 --branch "v$version" "$url" "$staging"; then
+    rm -rf -- "$staging"
     die "cannot clone v$version from $url"
+  fi
+  # The destination may have appeared while cloning; never merge into it.
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    rm -rf -- "$staging"
+    die "$destination exists but is not a git checkout"
+  fi
+  if ! mv -T -- "$staging" "$destination"; then
+    rm -rf -- "$staging"
+    die "cannot move the checkout to $destination"
+  fi
 fi
 
 exec "$destination/scripts/installer" "$@"

@@ -6,13 +6,21 @@ fi
 
 typeset -g MPZ_VENDOR_DIR="$MPZ_ROOT/vendor"
 typeset -g MPZ_CONFIG_DIR="$MPZ_ROOT/config"
-typeset -g MPZ_USER_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/my-perfect-zsh"
 
-export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
-export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+# Normalize the XDG base directories before deriving any path from them: unset,
+# empty, and relative values fall back to the documented defaults under HOME.
+_mpz_normalize_xdg() {
+  local name="$1"
+  local fallback="$2"
+  local current="${(P)name-}"
+  [[ "$current" == /* ]] || current="$fallback"
+  typeset -gx "$name=$current"
+}
+_mpz_normalize_xdg XDG_CONFIG_HOME "$HOME/.config"
+_mpz_normalize_xdg XDG_CACHE_HOME "$HOME/.cache"
+_mpz_normalize_xdg XDG_STATE_HOME "$HOME/.local/state"
+unfunction _mpz_normalize_xdg
 
-# Recompute the user config path after normalizing XDG_CONFIG_HOME.
 typeset -g MPZ_USER_CONFIG_DIR="$XDG_CONFIG_HOME/my-perfect-zsh"
 
 command mkdir -p \

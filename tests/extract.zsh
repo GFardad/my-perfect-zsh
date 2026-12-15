@@ -72,6 +72,7 @@ assert_file "$TEMP_ROOT/output/safe-tar/payload" \
 /usr/bin/python3 - "$TEMP_ROOT" <<'PY'
 from __future__ import annotations
 
+import io
 import pathlib
 import stat
 import sys
@@ -93,6 +94,16 @@ with tarfile.open(root / "symlink-tar.tar.gz", "w:gz") as archive:
     info = tarfile.TarInfo("escape")
     info.type = tarfile.SYMTYPE
     info.linkname = str(root / "victim")
+    archive.addfile(info)
+
+with tarfile.open(root / "hardlink-tar.tar.gz", "w:gz") as archive:
+    payload = b"safe payload\n"
+    info = tarfile.TarInfo("payload")
+    info.size = len(payload)
+    archive.addfile(info, io.BytesIO(payload))
+    info = tarfile.TarInfo("hardlink")
+    info.type = tarfile.LNKTYPE
+    info.linkname = "payload"
     archive.addfile(info)
 
 with zipfile.ZipFile(root / "traversal-zip.zip", "w") as archive:
@@ -120,6 +131,17 @@ for archive in traversal-tar.tar.gz symlink-tar.tar.gz traversal-zip.zip symlink
   assert_eq 0 "$(wc -c < "$TEMP_ROOT/$archive.out")" \
     "rejected $archive emits no stdout"
 done
+
+extract -t "$TEMP_ROOT/output" "$TEMP_ROOT/hardlink-tar.tar.gz" \
+  > "$TEMP_ROOT/hardlink-tar.out" 2> "$TEMP_ROOT/hardlink-tar.err"
+HARDLINK_RC=$?
+assert_eq 1 "$HARDLINK_RC" 'extract rejects a hardlink tar archive'
+assert_eq 0 "$(wc -c < "$TEMP_ROOT/hardlink-tar.out")" \
+  'rejected hardlink tar emits no stdout'
+assert_absent "$TEMP_ROOT/output/hardlink-tar" \
+  'rejected hardlink tar publishes no output directory'
+assert_eq 'must remain unchanged' "$(<"$TEMP_ROOT/victim/keep")" \
+  'rejected hardlink tar leaves files outside the output directory unchanged'
 
 assert_eq 'must remain unchanged' "$(<"$TEMP_ROOT/victim/keep")" \
   'malicious archives do not modify files outside the output directory'

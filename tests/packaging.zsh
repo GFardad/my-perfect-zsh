@@ -267,7 +267,10 @@ else
   aur_remote="$tmp/aur-remote.git"
   git init -q --bare "$aur_remote"
   git -C "$aur_remote" symbolic-ref HEAD refs/heads/master
-  if (unset AUR_SSH_KEY; AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1); then
+  if (
+    unset AUR_SSH_KEY
+    AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1
+  ); then
     pass 'aur-publish publishes to AUR_REMOTE'
   else
     fail 'aur-publish publishes to AUR_REMOTE'
@@ -280,7 +283,10 @@ else
     fi
   done
   first_commit=$(git -C "$aur_remote" rev-parse master 2>/dev/null)
-  (unset AUR_SSH_KEY; AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1)
+  (
+    unset AUR_SSH_KEY
+    AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1
+  )
   rerun_rc=$?
   assert_eq '0' "$rerun_rc" 'aur-publish re-runs cleanly'
   second_commit=$(git -C "$aur_remote" rev-parse master 2>/dev/null)
@@ -294,15 +300,21 @@ else
     commit -q -am 'Seed a newer version'
   git -C "$seed" push -q origin master
 
-  (unset AUR_SSH_KEY; AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1)
+  (
+    unset AUR_SSH_KEY
+    AUR_REMOTE="$aur_remote" "$publisher" >/dev/null 2>&1
+  )
   refused_rc=$?
   if ((refused_rc != 0)); then
     pass 'aur-publish refuses a downgrade'
   else
     fail 'aur-publish refuses a downgrade'
   fi
-  (unset AUR_SSH_KEY; AUR_REMOTE="$aur_remote" AUR_ALLOW_DOWNGRADE=1 \
-    "$publisher" >/dev/null 2>&1)
+  (
+    unset AUR_SSH_KEY
+    AUR_REMOTE="$aur_remote" AUR_ALLOW_DOWNGRADE=1 \
+      "$publisher" >/dev/null 2>&1
+  )
   allowed_rc=$?
   assert_eq '0' "$allowed_rc" 'aur-publish publishes a downgrade when allowed'
   assert_eq "$version" \
@@ -320,6 +332,22 @@ if command -v dpkg-deb >/dev/null 2>&1; then
       'packaged launcher prints the packaged version'
   else
     fail 'Debian package builds'
+  fi
+
+  umask_deb=$(
+    umask 077
+    "$ROOT/packaging/debian/build" --output "$tmp/deb-umask"
+  ) || umask_deb=''
+  if [[ -n "$umask_deb" && -f "$umask_deb" ]]; then
+    pass 'Debian package builds under umask 077'
+    root_entry=$(dpkg-deb -c "$umask_deb" | head -n 1)
+    if [[ "$root_entry" == drwxr-xr-x* ]]; then
+      pass 'restrictive-umask package root is 0755'
+    else
+      fail "restrictive-umask package root is 0755 (got '${root_entry%% *}')"
+    fi
+  else
+    fail 'Debian package builds under umask 077'
   fi
 else
   pass 'Debian package skipped (dpkg-deb is unavailable)'
@@ -344,6 +372,22 @@ if [[ -n "$tag" && -d "$ROOT/.git" ]]; then
   fi
 else
   pass 'bootstrap clone skipped (no release tag available)'
+fi
+
+# A failed clone must fail closed and leave no partial destination behind.
+failed_destination="$tmp/failed-clone/my-perfect-zsh"
+if MY_PERFECT_ZSH_DIR="$failed_destination" \
+  MY_PERFECT_ZSH_URL="file://$tmp/missing-source" \
+  MY_PERFECT_ZSH_VERSION="$version" \
+  "$launcher" install --help >/dev/null 2>&1; then
+  fail 'launcher fails when the clone source is missing'
+else
+  pass 'launcher fails when the clone source is missing'
+fi
+if [[ -e "$failed_destination" || -L "$failed_destination" ]]; then
+  fail 'failed clone leaves no destination'
+else
+  pass 'failed clone leaves no destination'
 fi
 
 # Upgrade path: a clean checkout follows the packaged tag, a dirty one stays.
@@ -413,9 +457,11 @@ if command -v gpg >/dev/null 2>&1; then
     mkdir -p -- "$sign_dir"
     printf 'artifact one\n' >"$sign_dir/one.tar.gz"
     printf 'artifact two\n' >"$sign_dir/two.deb"
-    if (unset GPG_PRIVATE_KEY GPG_KEY_ID
+    if (
+      unset GPG_PRIVATE_KEY GPG_KEY_ID
       GNUPGHOME="$sign_home" "$ROOT/packaging/sign" \
-        "$sign_dir/one.tar.gz" "$sign_dir/two.deb" >/dev/null 2>&1); then
+        "$sign_dir/one.tar.gz" "$sign_dir/two.deb" >/dev/null 2>&1
+    ); then
       pass 'sign creates detached signatures'
     else
       fail 'sign creates detached signatures'
@@ -459,9 +505,11 @@ if command -v git >/dev/null 2>&1; then
     commit -q -m 'seed release'
   git -C "$mirror_seed" -c user.name=test -c user.email=test@example.invalid \
     tag -a v0.1.7 -m 'Release v0.1.7'
-  if (cd "$mirror_seed" && unset MIRROR_SSH_KEY MIRROR_BRANCH
+  if (
+    cd "$mirror_seed" && unset MIRROR_SSH_KEY MIRROR_BRANCH
     MIRROR_REMOTE="$mirror_remote" MIRROR_TAG=v0.1.7 \
-      "$ROOT/packaging/mirror-push" >/dev/null 2>&1); then
+      "$ROOT/packaging/mirror-push" >/dev/null 2>&1
+  ); then
     pass 'mirror-push publishes the release'
   else
     fail 'mirror-push publishes the release'

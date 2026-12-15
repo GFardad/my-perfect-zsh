@@ -134,6 +134,63 @@ else
   pass 'startup does not run fetch, fastfetch, Bun, Python, fzf, thefuck, curl, or wget'
 fi
 
+# Unset, empty, and relative XDG base directories normalize to absolute values
+# under HOME before the runtime derives MPZ_USER_CONFIG_DIR from them.
+XDG_ISOLATED_HOME="$TEMP_ROOT/xdg-home"
+mkdir -p "$XDG_ISOLATED_HOME"
+XDG_NORMALIZED=$(
+  cd "$TEMP_ROOT" || exit 1
+  env -u XDG_CACHE_HOME \
+    HOME="$XDG_ISOLATED_HOME" \
+    XDG_CONFIG_HOME='relative/path' \
+    XDG_STATE_HOME='' \
+    XDG_DATA_HOME="$TEMP_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$TEMP_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/xdg.log" \
+    /usr/bin/zsh -lic \
+    'print -r -- "$XDG_CONFIG_HOME|$XDG_CACHE_HOME|$XDG_STATE_HOME|$MPZ_USER_CONFIG_DIR"' \
+    2>"$TEMP_ROOT/xdg-normalize.err"
+)
+assert_no_stderr "$TEMP_ROOT/xdg-normalize.err" \
+  'XDG normalization emits no startup diagnostics'
+XDG_CONFIG_VALUE=${XDG_NORMALIZED%%|*}
+XDG_REMAINDER=${XDG_NORMALIZED#*|}
+XDG_CACHE_VALUE=${XDG_REMAINDER%%|*}
+XDG_REMAINDER=${XDG_REMAINDER#*|}
+XDG_STATE_VALUE=${XDG_REMAINDER%%|*}
+XDG_MPZ_VALUE=${XDG_REMAINDER#*|}
+assert_eq "$XDG_ISOLATED_HOME/.config" "$XDG_CONFIG_VALUE" \
+  'relative XDG_CONFIG_HOME normalizes to an absolute path under HOME'
+assert_eq "$XDG_ISOLATED_HOME/.cache" "$XDG_CACHE_VALUE" \
+  'unset XDG_CACHE_HOME normalizes to an absolute path under HOME'
+assert_eq "$XDG_ISOLATED_HOME/.local/state" "$XDG_STATE_VALUE" \
+  'empty XDG_STATE_HOME normalizes to an absolute path under HOME'
+assert_eq "$XDG_ISOLATED_HOME/.config/my-perfect-zsh" "$XDG_MPZ_VALUE" \
+  'MPZ_USER_CONFIG_DIR derives from the normalized XDG_CONFIG_HOME'
+
+# An absolute custom XDG base directory remains authoritative.
+XDG_CUSTOM=$(
+  cd "$TEMP_ROOT" || exit 1
+  HOME="$XDG_ISOLATED_HOME" \
+    XDG_CONFIG_HOME="$TEMP_ROOT/xdg-custom/config" \
+    XDG_CACHE_HOME="$TEMP_ROOT/xdg-custom/cache" \
+    XDG_STATE_HOME="$TEMP_ROOT/xdg-custom/state" \
+    XDG_DATA_HOME="$TEMP_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$TEMP_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/xdg-custom.log" \
+    /usr/bin/zsh -lic \
+    'print -r -- "$XDG_CONFIG_HOME|$XDG_CACHE_HOME|$XDG_STATE_HOME|$MPZ_USER_CONFIG_DIR"' \
+    2>/dev/null
+)
+assert_eq "$TEMP_ROOT/xdg-custom/config|$TEMP_ROOT/xdg-custom/cache|$TEMP_ROOT/xdg-custom/state|$TEMP_ROOT/xdg-custom/config/my-perfect-zsh" \
+  "$XDG_CUSTOM" 'absolute custom XDG base directories are preserved'
+
 cat >"$TEMP_ROOT/probe.zsh" <<'EOF'
 for keymap in emacs viins vicmd; do
   for entry in 'ctrl_r|^R' 'ctrl_t|^T' 'alt_c|\ec' 'tab|^I' 'up|^[[A' 'down|^[[B' 'question|\?' 'slash|/'; do

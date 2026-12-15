@@ -159,9 +159,14 @@ assert_eq '2' "$PROMPT_WORDS" 'prompt elements reload as two array words'
 # Steam 6: invalid extended values fail closed.
 for BAD_CASE in \
   'history_file=relative/path:history_file must be an absolute path' \
+  "history_file=/tmp/mpz'quote:history_file cannot contain a single quote or control character" \
+  "history_file=/tmp/mpz"$'\t'"tab:history_file cannot contain a single quote or control character" \
   'history_save=-1:history_save must be an integer' \
   'word_motion=maybe:word_motion must be on or off' \
-  'copy_keys=\eC,,^[[1;5C:copy_keys must be a comma-separated list'; do
+  'copy_keys=\eC,,^[[1;5C:copy_keys must be a comma-separated list' \
+  'copy_keys=\eC,^[[1;5C,\eC:copy_keys repeats the sequence \eC' \
+  'prompt_left_elements=os_icon,dir,os_icon:prompt_left_elements repeats the element os_icon' \
+  'prompt_left_elements=os_icon,dir,vcs,status,time,context,command_execution_time,background_jobs,node_version,python_version,go_version,rust_version,aws,azure,gcloud,ssh,nix_shell:prompt_left_elements accepts at most 16 elements'; do
   BAD_SET=${BAD_CASE%%:*}
   BAD_NEEDLE=${BAD_CASE#*:}
   BAD_BEFORE=$(sha256sum <"$GENERATED")
@@ -310,6 +315,36 @@ TUI_HEAD=$(printf 'q\n' | HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DI
 assert_contains "$TUI_HEAD" 'Zsh policy' 'wizard TUI offers the Zsh section'
 assert_contains "$TUI_HEAD" 'Powerlevel10k' 'wizard TUI offers the p10k section'
 assert_contains "$TUI_HEAD" 'Atuin' 'wizard TUI offers the Atuin section'
+
+# Steam 12: the isolated runtime pins its own history file even when TMPDIR
+# contains sed-style metacharacters. The apply must succeed, the configured
+# history file must stay authoritative, and validation must never touch it.
+WEIRD_TMP="$TEMP_ROOT/tmp dir |& 'validation'"
+WEIRD_CONFIG="$TEMP_ROOT/weird/my-perfect-zsh"
+WEIRD_HISTORY="$TEMP_ROOT/weird/configured \"history\""
+mkdir -p "$WEIRD_TMP" "$WEIRD_CONFIG/local.d" "$TEMP_ROOT/weird"
+printf 'sentinel\n' >"$WEIRD_HISTORY"
+WEIRD_OUTPUT=$(HOME="$TEMP_ROOT/weird/home" MPZ_USER_CONFIG_DIR="$WEIRD_CONFIG" \
+  TMPDIR="$WEIRD_TMP" \
+  "$ROOT/scripts/wizard" --config "$WEIRD_CONFIG" --apply \
+  --set history_file="$WEIRD_HISTORY" \
+  --set history_size=321 2>&1)
+WEIRD_RC=$?
+assert_eq 0 "$WEIRD_RC" 'wizard validates with | and & in TMPDIR'
+WEIRD_FILE=$(<"$WEIRD_CONFIG/local.d/50-wizard.zsh")
+assert_contains "$WEIRD_FILE" "typeset -g HISTFILE='$WEIRD_HISTORY'" \
+  'wizard keeps the configured history file after TMPDIR validation'
+if [[ "$WEIRD_FILE" != *"$WEIRD_TMP"* ]]; then
+  pass 'validation history never reaches the managed file'
+else
+  fail 'validation history never reaches the managed file'
+fi
+WEIRD_SHOW=$(HOME="$TEMP_ROOT/weird/home" MPZ_USER_CONFIG_DIR="$WEIRD_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$WEIRD_CONFIG" --show 2>&1)
+assert_contains "$WEIRD_SHOW" "history_file           $WEIRD_HISTORY" \
+  'wizard reports the configured history file, not the validation history'
+assert_eq 'sentinel' "$(<"$WEIRD_HISTORY")" \
+  'validation never reads or writes the configured history file'
 
 print -r -- "wizard: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

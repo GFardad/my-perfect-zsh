@@ -95,9 +95,10 @@ Options:
   --no-vendor           do not fetch or verify vendored checkouts
   --yes                 accept every prompt (non-interactive default: 'replace')
   --dry-run             print the plan; change nothing
-  --config DIR          machine-local configuration directory the runtime reads
-                          (default: \$MPZ_XDG_HOME/my-perfect-zsh, where
-                          MPZ_XDG_HOME is XDG_CONFIG_HOME or ~/.config)
+  --config DIR          machine-local configuration directory; must match the
+                          directory the runtime reads, derived from
+                          \$XDG_CONFIG_HOME/my-perfect-zsh (XDG_CONFIG_HOME
+                          falls back to ~/.config)
   -h, --help            show this help
 EOF
 }
@@ -381,7 +382,7 @@ install_system_packages() {
       "${prefix[@]}" apt-get install -y "${packages[@]}"
       ;;
     dnf) "${prefix[@]}" dnf install -y "${packages[@]}" ;;
-    zypper) "${prefix[@]}" zypper install -y "${packages[@]}" ;;
+    zypper) "${prefix[@]}" zypper --non-interactive install -y --auto-agree-with-licenses "${packages[@]}" ;;
     apk) "${prefix[@]}" apk add --no-cache "${packages[@]}" ;;
     xbps) "${prefix[@]}" xbps-install -Sy "${packages[@]}" ;;
     brew) brew install "${packages[@]}" ;;
@@ -420,6 +421,11 @@ make_backup_root() {
 # Usable startup-file names and the paths the previous configuration occupied.
 STARTUP_NAMES=(.zshrc .zshenv)
 
+# Actual backup path created for each startup file, keyed by startup name.
+# scripts/uninstall restores the path recorded here, which may be a
+# collision-proof fallback rather than the preferred <name>.pre-mpz path.
+typeset -gA STARTUP_BACKUPS=()
+
 # Back up the startup files the user currently has. The filenames are
 # <name>.pre-mpz inside $HOME because scripts/uninstall validates both the
 # basename and the parent directory, and rejecting unknown paths is how it
@@ -442,7 +448,7 @@ backup_startup_files() {
         # timestamped copy below is an additional rollback point, not a rival.
         backup="$HOME/$name.pre-mpz"
         if [[ -e "$backup" || -L "$backup" ]]; then
-          backup=$(mktemp "$HOME/.$name.pre-mpz.$(date +%Y%m%d-%H%M%S).XXXXXX") || \
+          backup=$(mktemp "$HOME/$name.pre-mpz.$(date +%Y%m%d-%H%M%S).XXXXXX") || \
             die "could not create a backup path for $current"
         fi
         ;;
@@ -454,6 +460,9 @@ backup_startup_files() {
     else
       cp -p -- "$current" "$backup" || die "could not back up $current"
     fi
+    case "$name" in
+      .zshrc|.zshenv) STARTUP_BACKUPS[$name]="$backup" ;;
+    esac
     ok "backed up $current -> $backup"
   done
 }
@@ -461,18 +470,24 @@ backup_startup_files() {
 # scripts/uninstall reads $CONFIG_DIR/rollback-<name>-path and restores the
 # named file. scripts/install already writes that record for the replacements
 # it makes, so the installer only fills it in when it performed the relink
-# itself (--no-vendor runs skip scripts/install entirely).
+# itself (--no-vendor runs skip scripts/install entirely). The record must
+# name the backup that backup_startup_files actually created: the preferred
+# <name>.pre-mpz path may have been occupied, forcing a collision-proof
+# fallback.
 maybe_write_rollback_record() {
   (( DRY_RUN )) && return 0
-  [[ -d "$CONFIG_DIR" ]] || return 0
-  local name record
+  local name record backup
   for name in "${STARTUP_NAMES[@]}"; do
+    backup="${STARTUP_BACKUPS[$name]:-}"
+    [[ -n "$backup" ]] || continue
+    [[ -e "$backup" || -L "$backup" ]] || continue
     record="$CONFIG_DIR/rollback-${name}-path"
     # A record scripts/install wrote points at the file it replaced and must
     # not be overwritten, or rollback would restore the installer's own copy.
     [[ -s "$record" ]] && continue
-    [[ -e "$HOME/$name.pre-mpz" || -L "$HOME/$name.pre-mpz" ]] || continue
-    printf '%s\n' "$HOME/$name.pre-mpz" > "$record"
+    mkdir -p "$CONFIG_DIR" || die "could not create $CONFIG_DIR"
+    chmod 700 "$CONFIG_DIR"
+    printf '%s\n' "$backup" > "$record" || die "could not write $record"
   done
 }
 
@@ -766,25 +781,16 @@ link_startup_file() {
   ok "linked $current -> $target"
 }
 
-unlink_startup_file() {
-  local name="$1"
-  local current="$HOME/$name"
-  [[ -L "$current" ]] || return 0
-  if (( DRY_RUN )); then
-    info "would remove the existing link $current"
-    return 0
-  fi
-  rm -f -- "$current"
-  ok "removed the existing link $current"
-}
-
 # The mpz command is the one entry point a user needs after the install. It
 # lives in ~/.local/bin, which the runtime already puts first on PATH.
 link_command() {
   local target="$ROOT/scripts/mpz"
   local current="$HOME/.local/bin/mpz"
 
-  [[ -r "$target" ]] || return 0
+  if [[ ! -r "$target" ]]; then
+    warn "the mpz entry point is missing at $target; the command link was not created"
+    return 1
+  fi
 
   if (( DRY_RUN )); then
     info "would link $current -> $target"
@@ -798,14 +804,27 @@ link_command() {
 
   if [[ -e "$current" && ! -L "$current" ]]; then
     warn "$current exists and is not a symlink; leaving it unchanged"
-    return 0
+    return 1
   fi
 
-  mkdir -p "${current:h}" || { warn "could not create ${current:h}"; return 0; }
-  local temporary
-  temporary=$(mktemp -u "${current:h}/.mpz-command.XXXXXX")
-  ln -s "$target" "$temporary" || { warn "could not create the link for $current"; return 0; }
-  mv -f -- "$temporary" "$current" || { rm -f -- "$temporary"; warn "could not replace $current"; return 0; }
+  mkdir -p "${current:h}" || { warn "could not create ${current:h}"; return 1; }
+  local temporary_dir temporary
+  temporary_dir=$(mktemp -d "${current:h}/.mpz-command.XXXXXX") || {
+    warn "could not stage the link for $current"
+    return 1
+  }
+  temporary="$temporary_dir/mpz"
+  if ! ln -s "$target" "$temporary"; then
+    rm -rf -- "$temporary_dir"
+    warn "could not create the link for $current"
+    return 1
+  fi
+  if ! mv -fT -- "$temporary" "$current"; then
+    rm -rf -- "$temporary_dir"
+    warn "could not replace $current"
+    return 1
+  fi
+  rm -rf -- "$temporary_dir"
   ok "linked $current -> $target"
 }
 
@@ -959,8 +978,6 @@ main() {
       # records it for scripts/uninstall.
       case "$MIGRATION" in
         replace|replace-plus-*)
-          unlink_startup_file '.zshrc'
-          unlink_startup_file '.zshenv'
           link_startup_file '.zshrc' "$ROOT/.zshrc"
           link_startup_file '.zshenv' "$ROOT/.zshenv"
           maybe_write_rollback_record
@@ -985,12 +1002,19 @@ main() {
 
   # The mpz command is created in every mode, including `keep`, because it
   # only manages this repository and never touches the startup files.
-  link_command
+  local command_link_ok=0
+  if link_command; then
+    command_link_ok=1
+  fi
 
   run_configuration_wizard
 
   printf '\n'
-  ok 'installation complete'
+  if (( command_link_ok )); then
+    ok 'installation complete'
+  else
+    warn 'installation finished, but the mpz command link was not created'
+  fi
   if [[ -n "$BACKUP_ROOT" && -d "$BACKUP_ROOT" ]]; then
     log "backup of your previous configuration: $BACKUP_ROOT"
   fi
