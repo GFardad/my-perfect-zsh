@@ -315,6 +315,19 @@ the limits. Any measured run also prints the load that produced the numbers.
 Each shell sample is bounded by `MPZ_PERF_TIMEOUT` seconds (default 10), so a
 wedged startup fails the benchmark instead of hanging it.
 
+### Fast startup mode
+
+Set `MPZ_FAST_STARTUP=1` for a minimal startup critical path:
+
+- completion initializes on the first `Tab` instead of at shell startup;
+- Atuin history and autosuggestions are not loaded eagerly; `Ctrl-R` falls back
+  to the fzf history widget from the navigation module;
+- fast-syntax-highlighting is omitted;
+- worktrunk's shell integration is not evaluated.
+
+The full feature set remains the default. On the NVMe install path this mode
+measured 61–80 ms warm startup, with completion loading only when requested.
+
 ## Continuous integration and releases
 
 Every push to `main` releases automatically. `release.yml` checks out the exact

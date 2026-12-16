@@ -18,6 +18,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ZSH = shutil.which("zsh") or "/usr/bin/zsh"
 ATUIN = shutil.which("atuin")
+FAST_STARTUP = os.environ.get("MPZ_FAST_STARTUP") == "1"
 ATUIN_SESSION = "00000000-0000-4000-8000-000000000001"
 # Startup is CPU-bound (compinit, Atuin, prompt) and this suite may run on a
 # loaded builder. Keep the bound finite but generous; functional ZLE waits stay
@@ -456,7 +457,7 @@ print -r -- PTY_PROBE_READY
         if network_log.exists() and network_log.read_text().strip():
             raise PtyFailure("PTY startup invoked a network client")
 
-        if ATUIN is not None:
+        if ATUIN is not None and not FAST_STARTUP:
             atuin_executable = ATUIN
             atuin_environment = os.environ.copy()
             atuin_environment.update(

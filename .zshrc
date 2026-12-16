@@ -13,15 +13,65 @@ source "$MPZ_ROOT/modules/bootstrap.zsh"
 source "$MPZ_ROOT/modules/options.zsh"
 source "$MPZ_ROOT/modules/local.zsh"
 source "$MPZ_ROOT/modules/history.zsh"
-source "$MPZ_ROOT/modules/completion.zsh"
+if (( ${MPZ_FAST_STARTUP:-0} )); then
+  # Completion is initialized on the first Tab in fast-start mode.
+  :
+else
+  source "$MPZ_ROOT/modules/completion.zsh"
+fi
 source "$MPZ_ROOT/modules/navigation.zsh"
-source "$MPZ_ROOT/modules/history-ui.zsh"
+if (( ${MPZ_FAST_STARTUP:-0} )); then
+  # Fast-start mode omits the eager Atuin/autosuggestion layer; Ctrl-R falls
+  # back to the fzf history widget loaded by the navigation module.
+  :
+else
+  source "$MPZ_ROOT/modules/history-ui.zsh"
+fi
 source "$MPZ_ROOT/modules/prompt.zsh"
 source "$MPZ_ROOT/modules/lazy-tools.zsh"
 source "$MPZ_ROOT/modules/keys.zsh"
-source "$MPZ_ROOT/modules/syntax.zsh"
+if (( ${MPZ_FAST_STARTUP:-0} )); then
+  # Syntax highlighting is intentionally omitted in fast-start mode: the
+  # highlighter wraps ZLE widgets and must load before word-motion, which would
+  # force the full startup cost back into the critical path.
+  :
+else
+  source "$MPZ_ROOT/modules/syntax.zsh"
+fi
 # Word motion binds after the highlighter, which wraps ZLE widgets, so the
 # bindings land on this repository's own widgets rather than a wrapped copy.
 source "$MPZ_ROOT/modules/word-motion.zsh"
 
-if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
+if (( ${MPZ_FAST_STARTUP:-0} )); then
+  # The keys module deliberately falls back to native completion when
+  # fzf-tab is absent. In fast mode, replace that binding with a loader that
+  # initializes completion only when the user actually asks for it.
+  _mpz_fast_complete() {
+    if (( ! ${MPZ_FAST_COMPLETION_READY:-0} )); then
+      source "$MPZ_ROOT/modules/completion.zsh"
+      typeset -g MPZ_FAST_COMPLETION_READY=1
+      local keymap
+      for keymap in emacs viins vicmd; do
+        if (( $+functions[fzf-tab-complete] )); then
+          bindkey -M "$keymap" '^I' fzf-tab-complete
+        else
+          bindkey -M "$keymap" '^I' expand-or-complete
+        fi
+      done
+    fi
+    if (( $+functions[fzf-tab-complete] )); then
+      zle fzf-tab-complete
+    else
+      zle expand-or-complete
+    fi
+  }
+  zle -N _mpz_fast_complete
+  for _mpz_fast_keymap in emacs viins vicmd; do
+    bindkey -M "$_mpz_fast_keymap" '^I' _mpz_fast_complete
+  done
+  unset _mpz_fast_keymap
+fi
+
+if (( ! ${MPZ_FAST_STARTUP:-0} )) && command -v wt >/dev/null 2>&1; then
+  eval "$(command wt config shell init zsh)"
+fi

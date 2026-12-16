@@ -231,6 +231,10 @@ fails the benchmark instead of hanging it.
 A startup shim suite additionally proves that fetch, fastfetch, Bun, Python,
 fzf, thefuck, curl, and wget are not executed during startup.
 
+`MPZ_FAST_STARTUP=1` trades eager Atuin/autosuggestion initialization, syntax
+highlighting, and worktrunk shell integration for a smaller startup path.
+Completion is deferred to the first `Tab`; full mode remains the default.
+
 ## Migration and rollback
 
 The installer backs up both startup files before atomically replacing them with
