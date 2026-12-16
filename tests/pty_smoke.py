@@ -409,6 +409,13 @@ print -r -- PTY_PROBE_READY
             os.write(fd, b"\x15")
             drain(fd, output)
 
+            # Force a visible post-secret command through Atuin, then exit.
+            # The Atuin check below waits for this sentinel instead of sleeping
+            # for an arbitrary quiet window.
+            os.write(fd, b"print -r -- MPZ_PRIVACY_FLUSH_MARKER\r")
+            read_until(fd, output, b"MPZ_PRIVACY_FLUSH_MARKER")
+            drain(fd, output, 0.1)
+
             os.write(fd, b"exit\r")
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
@@ -483,32 +490,15 @@ print -r -- PTY_PROBE_READY
                     )
                 return atuin_result.stdout
 
+            # The shell has exited and a visible sentinel was issued after the
+            # secret commands. Wait for that sentinel to appear: it proves
+            # Atuin processed the post-secret command stream instead of relying
+            # on a fixed quiet-window sleep.
             deadline = time.monotonic() + 5.0
-            while "MPZ_VISIBLE_MARKER" not in query_atuin_history():
+            while "MPZ_PRIVACY_FLUSH_MARKER" not in query_atuin_history():
                 if time.monotonic() >= deadline:
-                    raise PtyFailure("ordinary command is missing from Atuin history")
+                    raise PtyFailure("Atuin did not flush the post-secret sentinel")
                 time.sleep(0.05)
-
-            # Atuin finalizes history hooks asynchronously. Require a stable
-            # privacy window after the visible entry arrives so a delayed hook
-            # cannot slip past a single fixed sleep.
-            quiet_since = time.monotonic()
-            deadline = quiet_since + 5.0
-            while time.monotonic() < deadline:
-                atuin_history = query_atuin_history()
-                if "MPZ_SECRET_MARKER" in atuin_history:
-                    raise PtyFailure("leading-space command reached Atuin history")
-                if "MPZ_TAB_SECRET_MARKER" in atuin_history:
-                    raise PtyFailure(
-                        f"leading-tab command reached Atuin history: {atuin_history!r}"
-                    )
-                if "MPZ_VISIBLE_MARKER" not in atuin_history:
-                    quiet_since = time.monotonic()
-                elif time.monotonic() - quiet_since >= 0.75:
-                    break
-                time.sleep(0.1)
-            else:
-                raise PtyFailure("Atuin history did not reach a stable state")
 
             final_atuin_history = query_atuin_history()
             if "MPZ_SECRET_MARKER" in final_atuin_history:
@@ -517,6 +507,8 @@ print -r -- PTY_PROBE_READY
                 raise PtyFailure("leading-tab command reached final Atuin history")
             if "MPZ_VISIBLE_MARKER" not in final_atuin_history:
                 raise PtyFailure("ordinary command is missing from final Atuin history")
+            if "MPZ_PRIVACY_FLUSH_MARKER" not in final_atuin_history:
+                raise PtyFailure("post-secret sentinel is missing from Atuin history")
 
     print("ok - PTY history, privacy, and reserved-key interactions")
     return 0
