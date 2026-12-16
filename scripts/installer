@@ -892,16 +892,28 @@ choose_migration() {
   printf '    3) Replace, keeping keybinds and aliases       backup + relink + migrate aliases/functions/exports\n'
   printf '    4) Keep my configuration untouched             install dependencies only\n\n'
 
-  local choice=''
-  printf '  choice [1-4] (default 1): '
-  IFS= read -r choice
-  case "$choice" in
-    ''|1) MIGRATION='replace' ;;
-    2) MIGRATION='replace-plus-keys' ;;
-    3) MIGRATION='replace-plus-all' ;;
-    4) MIGRATION='keep' ;;
-    *) warn "unrecognized choice '$choice'; defaulting to replace"; MIGRATION='replace' ;;
-  esac
+  local choice='' invalid_attempts=0
+  while true; do
+    printf '  choice [1-4] (default 1): '
+    if ! IFS= read -r choice; then
+      # EOF or a read failure must never imply the destructive default.
+      printf '\n' >&2
+      die 'could not read a migration choice; nothing was changed'
+    fi
+    case "$choice" in
+      ''|1) MIGRATION='replace'; break ;;
+      2) MIGRATION='replace-plus-keys'; break ;;
+      3) MIGRATION='replace-plus-all'; break ;;
+      4) MIGRATION='keep'; break ;;
+      *)
+        invalid_attempts=$((invalid_attempts + 1))
+        if (( invalid_attempts >= 3 )); then
+          die "unrecognized choice '$choice'; giving up after $invalid_attempts invalid attempts; nothing was changed"
+        fi
+        warn "unrecognized choice '$choice'; enter 1-4 or press Enter for replace"
+        ;;
+    esac
+  done
   info "migration = $(migration_label)"
 }
 

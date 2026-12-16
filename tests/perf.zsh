@@ -9,6 +9,7 @@ WARMUPS=${MPZ_BENCH_WARMUPS:-3}
 COLD_BUDGET_MS=${MPZ_COLD_BUDGET_MS:-300}
 P50_BUDGET_MS=${MPZ_P50_BUDGET_MS:-60}
 P95_BUDGET_MS=${MPZ_P95_BUDGET_MS:-80}
+MPZ_PERF_TIMEOUT=${MPZ_PERF_TIMEOUT:-10}
 
 IGNORE_LOAD=0
 while (($#)); do
@@ -26,6 +27,18 @@ ITERATIONS=${1:-30}
 
 if [[ "$ITERATIONS" != <-> ]] || (( ITERATIONS < 5 )); then
   print -u2 -- 'perf: iterations must be an integer of at least 5'
+  exit 2
+fi
+
+# Every shell sample is bounded: a wedged startup must fail the benchmark
+# instead of hanging it forever.
+if [[ "$MPZ_PERF_TIMEOUT" != <-> ]] || (( MPZ_PERF_TIMEOUT < 1 )); then
+  print -u2 -- 'perf: MPZ_PERF_TIMEOUT must be a positive integer number of seconds'
+  exit 2
+fi
+
+if ! command -v timeout >/dev/null 2>&1; then
+  print -u2 -- 'perf: the coreutils "timeout" command is required to bound each shell sample'
   exit 2
 fi
 
@@ -93,7 +106,7 @@ run_shell() {
   ATUIN_HOME="$TEMP_ROOT/atuin-home" \
   ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
   ZDOTDIR="$TEMP_ROOT/zdot" \
-  command zsh -lic exit >/dev/null 2>"$TEMP_ROOT/stderr"
+  command timeout -k 2 "$MPZ_PERF_TIMEOUT" zsh -lic exit >/dev/null 2>"$TEMP_ROOT/stderr"
 }
 
 measure_shell() {

@@ -78,7 +78,9 @@ Important ordering constraints:
 - `compinit` runs before fzf-tab and deferred Bun completion;
 - fzf-tab runs before autosuggestions and highlighting;
 - Atuin initializes in the parent shell before autosuggestions;
-- the final keymap runs after every widget exists;
+- the reserved-key table in `keys.zsh` is final for the widgets it owns;
+  `syntax.zsh` and `word-motion.zsh` load later by design, so their widgets
+  are not wrapped;
 - fast-syntax-highlighting runs before `word-motion.zsh`, so its ZLE widget
   wrapping does not wrap the `mpz-*` editing and clipboard widgets.
 
@@ -222,7 +224,9 @@ fails against these budgets:
 A measurement is only evidence on a quiet machine. The benchmark reads
 `/proc/loadavg` and the CPU count, refuses to report when the one-minute load
 exceeds twice the cores, notes when it exceeds the cores, and always prints the
-load that produced the numbers. `--ignore-load` forces a run.
+load that produced the numbers. `--ignore-load` forces a run. Each shell sample
+is also bounded by `MPZ_PERF_TIMEOUT` seconds (default 10), so a wedged startup
+fails the benchmark instead of hanging it.
 
 A startup shim suite additionally proves that fetch, fastfetch, Bun, Python,
 fzf, thefuck, curl, and wget are not executed during startup.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""--yes must never read the migration or wizard prompt from a terminal."""
+"""The installer must never turn terminal input problems into destructive defaults."""
 
 from __future__ import annotations
 
@@ -16,8 +16,16 @@ INSTALLER = os.path.join(ROOT, "scripts", "installer")
 TIMEOUT = 30.0
 
 
-def run() -> tuple[int, str]:
-    """Run the installer with tty stdin/stdout and return (exit, output)."""
+def run(
+    args: list[str], responses: list[tuple[str, bytes]] | None = None
+) -> tuple[int, str]:
+    """Run the installer with tty stdin/stdout and return (exit, output).
+
+    ``responses`` pairs an output marker with the input line to send once that
+    marker appears, so a test answers each prompt only when the installer is
+    actually waiting for it.
+    """
+    pending = list(responses or [])
     with tempfile.TemporaryDirectory() as home:
         with open(os.path.join(home, ".zshrc"), "w", encoding="utf-8") as handle:
             handle.write("# existing configuration\n")
@@ -33,7 +41,7 @@ def run() -> tuple[int, str]:
 
         master, slave = pty.openpty()
         process = subprocess.Popen(
-            [INSTALLER, "--yes", "--dry-run"],
+            [INSTALLER, *args],
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -61,6 +69,10 @@ def run() -> tuple[int, str]:
                     if not chunk:
                         break
                     chunks.append(chunk)
+                    text = b"".join(chunks).decode("utf-8", "replace")
+                    while pending and pending[0][0] in text:
+                        _, payload = pending.pop(0)
+                        os.write(master, payload)
                 elif process.poll() is not None:
                     break
         finally:
@@ -71,8 +83,9 @@ def run() -> tuple[int, str]:
     return (124 if timed_out else code), output
 
 
-def main() -> int:
-    code, output = run()
+def check_yes() -> list[str]:
+    """--yes must never read the migration or wizard prompt from a terminal."""
+    code, output = run(["--yes", "--dry-run"])
     failures: list[str] = []
     if code != 0:
         failures.append(f"exit status {code}")
@@ -85,9 +98,47 @@ def main() -> int:
     if failures:
         print("not ok - installer --yes on a tty: " + "; ".join(failures))
         print(output)
-        return 1
-    print("ok - installer --yes does not prompt on a tty")
-    return 0
+    else:
+        print("ok - installer --yes does not prompt on a tty")
+    return failures
+
+
+def check_migration_menu() -> list[str]:
+    """An invalid choice warns and re-prompts instead of falling back to replace."""
+    code, output = run(
+        ["--dry-run", "--no-system-deps", "--no-vendor"],
+        [
+            ("choice [1-4] (default 1):", b"x\n"),
+            ("unrecognized choice", b"4\n"),
+            ("proceed? [y/N]", b"y\n"),
+            ("configure machine-local settings now", b"n\n"),
+        ],
+    )
+    failures: list[str] = []
+    if code != 0:
+        failures.append(f"exit status {code}")
+    if "unrecognized choice 'x'" not in output:
+        failures.append("invalid choice warning missing")
+    if output.count("choice [1-4] (default 1):") < 2:
+        failures.append("invalid choice did not re-prompt")
+    if "migration = keep" not in output:
+        failures.append("migration=keep missing")
+    if "migration = replace" in output:
+        failures.append("fell through to migration=replace")
+    if "defaulting to replace" in output:
+        failures.append("old replace fallback warning")
+    if failures:
+        print("not ok - installer migration menu on a tty: " + "; ".join(failures))
+        print(output)
+    else:
+        print("ok - invalid migration choice warns and re-prompts")
+    return failures
+
+
+def main() -> int:
+    failed = bool(check_yes())
+    failed = bool(check_migration_menu()) or failed
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

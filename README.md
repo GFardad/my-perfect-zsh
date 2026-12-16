@@ -25,7 +25,7 @@ initialization, and it keeps machine-specific policy outside the published core.
 ## Quick start
 
 ```sh
-git clone <repository-url> my-perfect-zsh
+git clone https://github.com/GFardad/my-perfect-zsh.git my-perfect-zsh
 cd my-perfect-zsh
 ./scripts/installer
 exec zsh
@@ -116,8 +116,9 @@ system packages.
 - Atuin, zoxide, and fzf for the complete interface
 - Bun and thefuck are optional and load only when first used
 
-The published source never downloads or evaluates shell code during startup.
-Only the installer contacts GitHub, and only to fetch pinned checkouts.
+Startup never downloads or evaluates downloaded shell code; it evaluates only
+output from locally installed, trusted binaries. Only the installer contacts
+GitHub, and only to fetch pinned checkouts.
 
 ## Key ownership
 
@@ -132,7 +133,9 @@ Only the installer contacts GitHub, and only to fetch pinned checkouts.
 | `/` in vi command mode | native vi history search | always available |
 | `z` / `zi` | zoxide navigation | unavailable without zoxide |
 
-The final keymap is enforced in `modules/keys.zsh`, after every widget exists.
+The reserved-key table in `modules/keys.zsh` is final for the widgets it owns.
+`modules/syntax.zsh` and `modules/word-motion.zsh` load later by design, so
+their widgets are not wrapped.
 
 ## Word motion and clipboard
 
@@ -309,6 +312,8 @@ report when the one-minute load average exceeds twice the CPU count, and it
 prints a note when the load exceeds the core count. `--ignore-load` forces a
 measurement anyway, and `MPZ_LOAD_REFUSE_FACTOR` / `MPZ_LOAD_WARN_FACTOR` change
 the limits. Any measured run also prints the load that produced the numbers.
+Each shell sample is bounded by `MPZ_PERF_TIMEOUT` seconds (default 10), so a
+wedged startup fails the benchmark instead of hanging it.
 
 ## Continuous integration and releases
 
@@ -390,7 +395,7 @@ and runs its installer. The checkout stays user-owned, so `mpz update`, restore
 points, and the installer keep working.
 
 ```sh
-packaging/debian/build              # build dist/my-perfect-zsh_<version>_all.deb
+packaging/debian/build              # build dist/my-perfect-zsh_<version>-1_all.deb
 packaging/aur-prepare               # refresh packaging/aur from the launcher
 (cd packaging/aur && makepkg -f)    # build the Arch package
 ```

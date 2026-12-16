@@ -34,10 +34,16 @@ config/
   local.d/                    ignored, repository-local overrides
 deps.lock                     exact dependency commits and tool versions
 scripts/
-  install                     deterministic installer and atomic linker
+  installer                   one-entry install flow: distro/terminal detection,
+                              system packages, pinned dependencies, migration
+  install                     pinned dependency install, version checks, Atuin
+                              policy, atomic startup-file linking
+  mpz                         command front end: status, update, check, wizard,
+                              snapshot/restore, uninstall
   uninstall                   rollback
   import-history              one-time legacy history import
   wizard                      machine-local settings wizard (preview before apply)
+  lint                        static checks: zsh -n, shellcheck, ruff, pyright
   benchmark.sh                performance interface
   check-syntax.sh             zsh -n interface
 lib/
@@ -124,7 +130,8 @@ tested version. Startup performs no version checks.
     - Install one-shot `fuck`, `extract`, and explicit `sysinfo` wrappers.
 
 11. **Keys**
-    - Apply the final binding table after all widgets exist.
+    - Apply the reserved-key table for the widgets it owns; syntax and word
+      motion load later by design, so their widgets are not wrapped.
 
 12. **Syntax**
     - Seed fast-syntax-highlighting's optional theme locally.

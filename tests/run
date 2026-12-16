@@ -50,7 +50,8 @@ run_suite mpz "$ROOT/tests/mpz.zsh"
 run_suite completion "$ROOT/tests/completion.zsh"
 run_suite packaging "$ROOT/tests/packaging.zsh"
 run_suite debian-source "$ROOT/tests/debian-source.zsh"
-run_suite py-compile python3 -m py_compile "$ROOT/tests/pty_smoke.py"
+run_suite py-compile python3 -m py_compile \
+  "$ROOT/tests/pty_smoke.py" "$ROOT/tests/installer_tty.py"
 rm -rf "$ROOT/tests/__pycache__"
 run_suite pty python3 "$ROOT/tests/pty_smoke.py"
 
