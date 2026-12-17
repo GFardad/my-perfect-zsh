@@ -75,3 +75,10 @@ fi
 if (( ! ${MPZ_FAST_STARTUP:-0} )) && command -v wt >/dev/null 2>&1; then
   eval "$(command wt config shell init zsh)"
 fi
+
+# Keep the prompt path under the startup budget: the compact system block is
+# rendered asynchronously after the prompt has appeared.
+if (( ${MPZ_FAST_STARTUP:-0} && ${MPZ_STARTUP_FASTFETCH:-0} )) &&
+  (( $+commands[fastfetch] )); then
+  command fastfetch --logo none --structure title:os:kernel:uptime:shell &!
+fi

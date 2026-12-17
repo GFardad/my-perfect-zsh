@@ -234,6 +234,8 @@ fzf, thefuck, curl, and wget are not executed during startup.
 `MPZ_FAST_STARTUP=1` trades eager Atuin/autosuggestion initialization, syntax
 highlighting, and worktrunk shell integration for a smaller startup path.
 Completion is deferred to the first `Tab`; full mode remains the default.
+`MPZ_STARTUP_FASTFETCH=1` adds a compact fastfetch block to that path; the full
+fastfetch layout is not used because it exceeds the startup budget.
 
 ## Migration and rollback
 

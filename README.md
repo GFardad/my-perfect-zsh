@@ -323,7 +323,10 @@ Set `MPZ_FAST_STARTUP=1` for a minimal startup critical path:
 - Atuin history and autosuggestions are not loaded eagerly; `Ctrl-R` falls back
   to the fzf history widget from the navigation module;
 - fast-syntax-highlighting is omitted;
-- worktrunk's shell integration is not evaluated.
+- worktrunk's shell integration is not evaluated;
+- `MPZ_STARTUP_FASTFETCH=1` may print a compact fastfetch block
+  (`--logo none --structure title:os:kernel:uptime:shell`); a full fastfetch
+  is intentionally not used because it exceeds the startup budget.
 
 The full feature set remains the default. On the NVMe install path this mode
 measured 61–80 ms warm startup, with completion loading only when requested.
