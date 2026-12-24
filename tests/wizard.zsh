@@ -156,6 +156,17 @@ PROMPT_WORDS=$(HOME="$TEMP_ROOT/home" /usr/bin/zsh -f -c \
   "source '$GENERATED'; print -r -- \$#POWERLEVEL9K_LEFT_PROMPT_ELEMENTS" 2>&1)
 assert_eq '2' "$PROMPT_WORDS" 'prompt elements reload as two array words'
 
+# Steam 5b: a hand-edited managed file with duplicate declarations must report
+# the last value, matching Zsh's evaluation order rather than the first.
+DUP_DIR="$TEMP_ROOT/duplicate/my-perfect-zsh"
+mkdir -p "$DUP_DIR/local.d"
+printf '%s\n' 'typeset -g HISTSIZE=111' 'typeset -g HISTSIZE=222' \
+  >"$DUP_DIR/local.d/50-wizard.zsh"
+DUP_SHOW=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$DUP_DIR" \
+  "$ROOT/scripts/wizard" --config "$DUP_DIR" --show 2>&1)
+DUP_VALUE=$(printf '%s\n' "$DUP_SHOW" | awk '/history_size/ {print $NF; exit}')
+assert_eq '222' "$DUP_VALUE" 'wizard reports the last duplicate declaration'
+
 # Steam 6: invalid extended values fail closed.
 for BAD_CASE in \
   'history_file=relative/path:history_file must be an absolute path' \

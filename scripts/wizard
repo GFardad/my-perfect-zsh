@@ -749,7 +749,8 @@ field_current() {
     [[ "$name" == "$parameter" ]] || continue
     raw=${line#*=}
     raw=${raw%"${raw##*[![:space:]]}"}
-    break
+    # Keep reading: Zsh applies later declarations last, so the final matching
+    # line is the value the shell actually uses.
   done < "$MANAGED_FILE"
 
   [[ -n "$raw" ]] || return 0
