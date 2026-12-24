@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+_mpz_normalize_xdg() {
+  local name="$1" fallback="$2" value
+  case "$name" in
+    XDG_STATE_HOME) value="${XDG_STATE_HOME-}" ;;
+    *) return 1 ;;
+  esac
+  [[ "$value" == /* ]] || value="$fallback"
+  printf -v "$name" '%s' "$value"
+  export "${name?}"
+}
+_mpz_normalize_xdg XDG_STATE_HOME "$HOME/.local/state"
+unset -f _mpz_normalize_xdg
+
 OLD_HISTORY=${1:-$HOME/.zsh_history}
-STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}
+STATE_DIR=$XDG_STATE_HOME
 ZSH_STATE_DIR="$STATE_DIR/zsh"
 NEW_HISTORY="$ZSH_STATE_DIR/history"
 MARKER="$ZSH_STATE_DIR/.legacy-history-imported"

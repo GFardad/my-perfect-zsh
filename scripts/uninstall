@@ -2,6 +2,22 @@
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+
+_mpz_normalize_xdg() {
+  local name="$1" fallback="$2" value
+  case "$name" in
+    XDG_CONFIG_HOME) value="${XDG_CONFIG_HOME-}" ;;
+    XDG_STATE_HOME) value="${XDG_STATE_HOME-}" ;;
+    *) return 1 ;;
+  esac
+  [[ "$value" == /* ]] || value="$fallback"
+  printf -v "$name" '%s' "$value"
+  export "${name?}"
+}
+_mpz_normalize_xdg XDG_CONFIG_HOME "$HOME/.config"
+_mpz_normalize_xdg XDG_STATE_HOME "$HOME/.local/state"
+unset -f _mpz_normalize_xdg
+
 STATUS=0
 
 restore_startup_file() {

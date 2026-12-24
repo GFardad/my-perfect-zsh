@@ -10,7 +10,7 @@ pkgbase = my-perfect-zsh
 	depends = zsh
 	source = my-perfect-zsh
 	source = LICENSE
-	sha256sums = 3808ab60575dda7eec79d2018cdf5cd960ae910974e9742318117e4af0bab9bc
+	sha256sums = 71f8aa957896060cb95dd059539a513a979c8054ad08dd408bb44c0a744eaca3
 	sha256sums = 2b7169f1b8f4b6755ac94cc2c8379fb00501e6ed320c2433e43d0f1cf340901d
 
 pkgname = my-perfect-zsh

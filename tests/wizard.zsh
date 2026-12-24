@@ -74,6 +74,31 @@ assert_contains "$(<"$GENERATED")" 'typeset -g POWERLEVEL9K_RIGHT_PROMPT_ELEMENT
 SOURCE_OUTPUT=$(HOME="$TEMP_ROOT/home" /usr/bin/zsh -f -c "source '$GENERATED'; print -r -- \"\$HISTSIZE|\$ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE|\${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[*]}\"" 2>&1)
 assert_eq '1234|fg=9|os_icon dir' "$SOURCE_OUTPUT" 'wizard file is sourceable and carries user choices'
 
+# Steam 1b: empty or relative XDG paths normalize exactly as the runtime does.
+REL_ROOT="$TEMP_ROOT/relative-xdg"
+mkdir -p "$REL_ROOT/home" "$REL_ROOT/cwd"
+REL_OUTPUT=$(cd "$REL_ROOT/cwd" && HOME="$REL_ROOT/home" \
+  XDG_CONFIG_HOME=relative XDG_STATE_HOME=relative/state \
+  XDG_CACHE_HOME=relative/cache XDG_DATA_HOME=relative/data \
+  MPZ_USER_CONFIG_DIR='' "$ROOT/scripts/wizard" --apply \
+  --set history_size=987 2>&1)
+REL_RC=$?
+assert_eq 0 "$REL_RC" 'wizard applies with relative XDG paths'
+REL_FILE="$REL_ROOT/home/.config/my-perfect-zsh/local.d/50-wizard.zsh"
+if [[ -f "$REL_FILE" ]]; then
+  pass 'relative XDG wizard file lands in the runtime-normalized config directory'
+else
+  fail 'relative XDG wizard file lands in the runtime-normalized config directory'
+fi
+if [[ ! -e "$REL_ROOT/cwd/relative" ]]; then
+  pass 'relative XDG wizard run creates no repository-relative config directory'
+else
+  fail 'relative XDG wizard run creates no repository-relative config directory'
+fi
+REL_VALUE=$(HOME="$REL_ROOT/home" XDG_CONFIG_HOME=relative \
+  /usr/bin/zsh -f -c "source '$REL_FILE'; print -r -- \$HISTSIZE" 2>&1)
+assert_eq '987' "$REL_VALUE" 'relative XDG wizard file loads from normalized config'
+
 # Steam 2: preview mode never changes the active file.
 BEFORE=$(sha256sum <"$GENERATED")
 PRINT_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \

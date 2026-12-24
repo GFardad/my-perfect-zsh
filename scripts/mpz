@@ -18,13 +18,32 @@ set -o pipe_fail
 PROGRAM=${0:t}
 ROOT=$(cd -- "${0:A:h:h}" && print -r -- "$(pwd -P)")
 
+_mpz_normalize_xdg() {
+  local name="$1" fallback="$2" value
+  case "$name" in
+    XDG_CONFIG_HOME) value="${XDG_CONFIG_HOME-}" ;;
+    XDG_CACHE_HOME) value="${XDG_CACHE_HOME-}" ;;
+    XDG_STATE_HOME) value="${XDG_STATE_HOME-}" ;;
+    XDG_DATA_HOME) value="${XDG_DATA_HOME-}" ;;
+    *) return 1 ;;
+  esac
+  [[ "$value" == /* ]] || value="$fallback"
+  printf -v "$name" '%s' "$value"
+  export "${name?}"
+}
+_mpz_normalize_xdg XDG_CONFIG_HOME "$HOME/.config"
+_mpz_normalize_xdg XDG_CACHE_HOME "$HOME/.cache"
+_mpz_normalize_xdg XDG_STATE_HOME "$HOME/.local/state"
+_mpz_normalize_xdg XDG_DATA_HOME "$HOME/.local/share"
+unfunction _mpz_normalize_xdg
+
 INSTALLER="$ROOT/scripts/installer"
 INSTALL_SCRIPT="$ROOT/scripts/install"
 WIZARD_SCRIPT="$ROOT/scripts/wizard"
 UNINSTALL_SCRIPT="$ROOT/scripts/uninstall"
 
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/my-perfect-zsh"
-STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/my-perfect-zsh"
+CONFIG_DIR="$XDG_CONFIG_HOME/my-perfect-zsh"
+STATE_ROOT="$XDG_STATE_HOME/my-perfect-zsh"
 SNAPSHOT_ROOT="$STATE_ROOT/snapshots"
 COMMAND_LINK="$HOME/.local/bin/mpz"
 
