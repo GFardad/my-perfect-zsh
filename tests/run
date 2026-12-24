@@ -52,6 +52,7 @@ run_suite extract "$ROOT/tests/extract.zsh"
 run_suite wizard "$ROOT/tests/wizard.zsh"
 run_suite mpz "$ROOT/tests/mpz.zsh"
 run_suite completion "$ROOT/tests/completion.zsh"
+run_suite smart-tab "$ROOT/tests/smart-tab.zsh"
 run_suite packaging "$ROOT/tests/packaging.zsh"
 run_suite debian-source "$ROOT/tests/debian-source.zsh"
 run_suite py-compile python3 -m py_compile \

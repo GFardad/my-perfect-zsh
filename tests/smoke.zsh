@@ -170,8 +170,8 @@ assert_eq 0 "$FAST_PROBE_RC" 'fast startup probe exits successfully'
 assert_no_stderr "$TEMP_ROOT/fast-probe.err" 'fast startup probe emits no stderr'
 assert_contains "$FAST_PROBE" 'atuin=0 syntax=0 complete=0 fast=1' \
   'fast startup defers optional integrations and installs the lazy completion loader'
-assert_contains "$FAST_PROBE" '_mpz_fast_complete' \
-  'fast startup binds Tab to the lazy completion loader'
+assert_contains "$FAST_PROBE" 'tab="^I" _mpz_smart_tab' \
+  'fast startup binds Tab to smart Tab with the lazy completion backend'
 
 # A state path that cannot be created must degrade quietly instead of printing
 # mkdir errors or trying to write history into a nonexistent directory.
@@ -376,19 +376,11 @@ else
     'binding|vicmd|alt_c|undefined-key'
   )
 fi
-if ((HAVE_FZF)); then
-  EXPECTED_BINDINGS+=(
-    'binding|emacs|tab|fzf-tab-complete'
-    'binding|viins|tab|fzf-tab-complete'
-    'binding|vicmd|tab|fzf-tab-complete'
-  )
-else
-  EXPECTED_BINDINGS+=(
-    'binding|emacs|tab|expand-or-complete'
-    'binding|viins|tab|expand-or-complete'
-    'binding|vicmd|tab|expand-or-complete'
-  )
-fi
+EXPECTED_BINDINGS+=(
+  'binding|emacs|tab|_mpz_smart_tab'
+  'binding|viins|tab|_mpz_smart_tab'
+  'binding|vicmd|tab|_mpz_smart_tab'
+)
 for expected_line in "${EXPECTED_BINDINGS[@]}"; do
   assert_contains "$PROBE" "$expected_line" "binding ownership: $expected_line"
 done
@@ -483,11 +475,11 @@ MINIMAL_BINDINGS=$(HOME="$TEMP_ROOT/home" \
     done
   ' 2>/dev/null)
 assert_contains "$MINIMAL_BINDINGS" \
-  'emacs|"^R" undefined-key|"^T" undefined-key|"^[c" undefined-key|"^I" expand-or-complete' \
-  'missing optional integrations unbind navigation keys and retain native Tab'
+  'emacs|"^R" undefined-key|"^T" undefined-key|"^[c" undefined-key|"^I" _mpz_smart_tab' \
+  'missing optional integrations unbind navigation keys and keep smart Tab'
 assert_contains "$MINIMAL_BINDINGS" \
-  'vicmd|"^R" undefined-key|"^T" undefined-key|"^[c" undefined-key|"^I" expand-or-complete' \
-  'missing optional integrations unbind reserved keys in vi command mode'
+  'vicmd|"^R" undefined-key|"^T" undefined-key|"^[c" undefined-key|"^I" _mpz_smart_tab' \
+  'missing optional integrations unbind reserved keys and keep smart Tab in vi command mode'
 
 # Thefuck keeps its wrapper after a transient failure, then replaces it in the
 # parent shell when initialization succeeds.

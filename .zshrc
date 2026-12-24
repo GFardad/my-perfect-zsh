@@ -14,7 +14,7 @@ source "$MPZ_ROOT/modules/options.zsh"
 source "$MPZ_ROOT/modules/local.zsh"
 source "$MPZ_ROOT/modules/history.zsh"
 if (( ${MPZ_FAST_STARTUP:-0} )); then
-  # Completion is initialized on the first Tab in fast-start mode.
+  # Completion is initialized on the first completion Tab in fast-start mode.
   :
 else
   source "$MPZ_ROOT/modules/completion.zsh"
@@ -43,33 +43,33 @@ fi
 source "$MPZ_ROOT/modules/word-motion.zsh"
 
 if (( ${MPZ_FAST_STARTUP:-0} )); then
-  # The keys module deliberately falls back to native completion when
-  # fzf-tab is absent. In fast mode, replace that binding with a loader that
-  # initializes completion only when the user actually asks for it.
+  # Fast mode initializes completion only when the user actually asks for it.
+  # The key remains _mpz_smart_tab; this function is just its deferred backend.
   _mpz_fast_complete() {
     if (( ! ${MPZ_FAST_COMPLETION_READY:-0} )); then
-      source "$MPZ_ROOT/modules/completion.zsh"
-      typeset -g MPZ_FAST_COMPLETION_READY=1
+      # fzf-tab records the current Tab widget as its native fallback and
+      # wraps it. Loading it while Tab is bound to _mpz_smart_tab would make
+      # fzf-tab recurse back into the smart Tab widget, so expose the native
+      # completion widget during initialization and restore smart Tab after.
       local keymap
       for keymap in emacs viins vicmd; do
-        if (( $+functions[fzf-tab-complete] )); then
-          bindkey -M "$keymap" '^I' fzf-tab-complete
-        else
-          bindkey -M "$keymap" '^I' expand-or-complete
-        fi
+        bindkey -M "$keymap" '^I' expand-or-complete
+      done
+      source "$MPZ_ROOT/modules/completion.zsh"
+      typeset -g MPZ_FAST_COMPLETION_READY=1
+      # fzf-tab rebinds ^I while loading; restore the smart Tab owner after
+      # sourcing so the two-stage history/completion contract survives.
+      for keymap in emacs viins vicmd; do
+        bindkey -M "$keymap" '^I' _mpz_smart_tab
       done
     fi
-    if (( $+functions[fzf-tab-complete] )); then
+    if (( $+commands[fzf] )) && (( $+functions[fzf-tab-complete] )); then
       zle fzf-tab-complete
     else
       zle expand-or-complete
     fi
   }
   zle -N _mpz_fast_complete
-  for _mpz_fast_keymap in emacs viins vicmd; do
-    bindkey -M "$_mpz_fast_keymap" '^I' _mpz_fast_complete
-  done
-  unset _mpz_fast_keymap
 fi
 
 if (( ! ${MPZ_FAST_STARTUP:-0} )) && command -v wt >/dev/null 2>&1; then

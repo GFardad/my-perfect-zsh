@@ -102,6 +102,15 @@ autoload marker named `_bun` is replaced, while a real user-defined function is
 preserved. If Bun is temporarily unavailable or fails to generate completion,
 the stub remains installed so a later request can retry.
 
+`Tab` is a two-stage smart-Tab widget in `modules/keys.zsh`: the first press
+fills the newest prefix-matching history entry and places the cursor at the
+end; the second restores the original buffer and cursor and invokes completion.
+A file-count guard asks before listing more than `MPZ_TAB_FILE_LIMIT` files
+(default `200`), and the same limit seeds `LISTMAX` and `list-prompt` for
+native completion. In fast mode, `fzf-tab` loads lazily on the first completion
+request; Tab is temporarily exposed as native completion during fzf-tab
+initialization so fzf-tab cannot capture and recurse into the smart widget.
+
 The `thefuck` wrapper follows the same rule: a failed first-use initialization
 does not discard the wrapper, and a later invocation can retry in the parent
 shell.
@@ -116,8 +125,8 @@ loaded, with `FZF_CTRL_R_COMMAND` empty so it cannot claim `Ctrl-R`.
 | `Ctrl-R` | Atuin | Final emacs/vi-insert/vi-command binding; fzf fallback only without Atuin |
 | `Ctrl-T` | fzf | Final file-widget binding; `undefined-key` without fzf |
 | `Alt-C` | fzf | Final directory-widget binding; `undefined-key` without fzf |
-| `Tab` | fzf-tab | Final binding; native `expand-or-complete` fallback |
-| `Up` | Native Zsh | Prefix history search in all three keymaps; Ctrl-R remains fuzzy search |
+| `Tab` | fzf-tab after history fill | Final binding; native `expand-or-complete` fallback after the history stage |
+| `Up` | Native Zsh | Adjacent history entries in all three keymaps; Ctrl-R remains fuzzy search |
 | `?` | Native insertion | `self-insert` in insert modes; no Atuin AI widget |
 | `/` in vi command mode | Native vi search | `vi-history-search-backward` |
 | `z` / `zi` | zoxide | No competing core alias |
@@ -200,8 +209,8 @@ output, process arguments, logs, prompts, or transcripts.
 |---|---|
 | Vendor checkout missing | The related integration is skipped without diagnostics |
 | Atuin missing | `Ctrl-R` uses fzf history, or is unbound if fzf is absent |
-| fzf missing | `Ctrl-T` and `Alt-C` are unbound |
-| fzf-tab missing | Native Zsh completion owns `Tab` |
+| fzf missing | `Ctrl-T` and `Alt-C` are unbound; `Tab` falls back to native completion |
+| fzf-tab missing | Smart `Tab` keeps the history stage and falls back to native Zsh completion |
 | Bun missing | Deferred completion stays absent; a transient failure remains retryable |
 | thefuck missing | `fuck` returns 127 and remains retryable |
 | P10k missing | No custom prompt is installed; the shell still starts |
@@ -234,7 +243,7 @@ fzf, thefuck, curl, and wget are not executed during startup.
 
 `MPZ_FAST_STARTUP=1` trades eager Atuin/autosuggestion initialization, syntax
 highlighting, and worktrunk shell integration for a smaller startup path.
-Completion is deferred to the first `Tab`; full mode remains the default.
+Completion is deferred to the first completion `Tab`; full mode remains the default.
 `MPZ_STARTUP_FASTFETCH=1` adds a compact fastfetch block to that path; the full
 fastfetch layout is not used because it exceeds the startup budget.
 

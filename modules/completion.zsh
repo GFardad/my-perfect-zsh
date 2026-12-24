@@ -8,6 +8,10 @@ zstyle ':completion:*:descriptions' format '[%d]'
 zstyle ':completion:*:messages' format '[%d]'
 zstyle ':completion:*:warnings' format '[%d]'
 zstyle ':completion:*' menu no
+# Native fallback: never dump an unbounded list without asking. The smart Tab
+# widget applies the same threshold before it hands candidates to fzf-tab.
+: ${LISTMAX:=${MPZ_TAB_FILE_LIMIT:-200}}
+zstyle ':completion:*' list-prompt '%SShow all %p matches? [y/N]%s'
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
 zstyle ':completion:*' use-cache on
 zstyle ':completion:*' cache-path "$XDG_CACHE_HOME/zsh"

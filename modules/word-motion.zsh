@@ -222,12 +222,17 @@ _mpz_bind_motion() {
 # modules/keys.zsh set so the reserved-key contract stays in one place.
 
 _mpz_bind_plain_arrows() {
-  bindkey -M emacs '^[[D' mpz-backward-char
-  bindkey -M emacs '^[[C' mpz-forward-char
-  bindkey -M viins '^[[D' mpz-backward-char
-  bindkey -M viins '^[[C' mpz-forward-char
+  local keymap
+  for keymap in emacs viins; do
+    bindkey -M "$keymap" '^[[D' mpz-backward-char
+    bindkey -M "$keymap" '^[OD' mpz-backward-char
+    bindkey -M "$keymap" '^[[C' mpz-forward-char
+    bindkey -M "$keymap" '^[OC' mpz-forward-char
+  done
   bindkey -M vicmd '^[[D' vi-backward-char
+  bindkey -M vicmd '^[OD' vi-backward-char
   bindkey -M vicmd '^[[C' vi-forward-char
+  bindkey -M vicmd '^[OC' vi-forward-char
 }
 
 _mpz_bind_motion

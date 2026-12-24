@@ -127,7 +127,7 @@ GitHub, and only to fetch pinned checkouts.
 | `Ctrl-R` | Atuin fuzzy history | fzf history, then unbound |
 | `Ctrl-T` | fzf file picker | unbound |
 | `Alt-C` | fzf directory picker | unbound |
-| `Tab` | fzf-tab completion | native Zsh completion |
+| `Tab` | fill newest matching history, then fzf-tab completion | fill matching history, then native Zsh completion |
 | `Up` | native Zsh history | always available |
 | `?` | literal text insertion | no Atuin AI binding |
 | `/` in vi command mode | native vi history search | always available |
@@ -136,6 +136,14 @@ GitHub, and only to fetch pinned checkouts.
 The reserved-key table in `modules/keys.zsh` is final for the widgets it owns.
 `modules/syntax.zsh` and `modules/word-motion.zsh` load later by design, so
 their widgets are not wrapped.
+
+`Tab` is a two-stage widget. When the text before the cursor matches history,
+the first press fills the newest matching entry and moves the cursor to the end;
+the second press restores the typed buffer and cursor, then invokes completion.
+Any edit between presses starts a fresh first press. When the completion word
+matches more than `MPZ_TAB_FILE_LIMIT` files (default `200`), the shell asks for
+confirmation before listing candidates; native completion uses `LISTMAX` and
+`list-prompt` for the same guard.
 
 ## Word motion and clipboard
 
@@ -319,7 +327,8 @@ wedged startup fails the benchmark instead of hanging it.
 
 Set `MPZ_FAST_STARTUP=1` for a minimal startup critical path:
 
-- completion initializes on the first `Tab` instead of at shell startup;
+- completion initializes on the first completion `Tab` instead of at shell startup
+  (a first `Tab` that only fills matching history still defers it);
 - Atuin history and autosuggestions are not loaded eagerly; `Ctrl-R` falls back
   to the fzf history widget from the navigation module;
 - fast-syntax-highlighting is omitted;
