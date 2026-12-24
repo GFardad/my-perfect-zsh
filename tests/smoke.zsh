@@ -3,6 +3,10 @@
 
 set -u
 
+# The default smoke suite covers full startup; a caller's fast-mode opt-in is
+# exercised explicitly by the dedicated fast-start assertions below.
+unset MPZ_FAST_STARTUP MPZ_STARTUP_FASTFETCH MPZ_FAST_COMPLETION_READY
+
 ROOT=${0:A:h:h}
 typeset -g PASSED=0
 typeset -g FAILED=0
@@ -119,6 +123,22 @@ run_test_shell() {
     command /usr/bin/zsh -lic "$1"
 }
 
+run_fast_shell() {
+  HOME="$TEMP_ROOT/home" \
+    XDG_CONFIG_HOME="$TEMP_ROOT/config" \
+    XDG_CACHE_HOME="$TEMP_ROOT/cache" \
+    XDG_STATE_HOME="$TEMP_ROOT/state" \
+    XDG_DATA_HOME="$TEMP_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$TEMP_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/fast-startup.log" \
+    MPZ_FAST_STARTUP=1 \
+    MPZ_STARTUP_FASTFETCH=0 \
+    command /usr/bin/zsh -lic "$1"
+}
+
 run_test_shell 'exit' >"$TEMP_ROOT/startup.out" 2>"$TEMP_ROOT/startup.err"
 STARTUP_RC=$?
 assert_eq 0 "$STARTUP_RC" 'isolated startup exits successfully'
@@ -133,6 +153,90 @@ if [[ -s "$TEMP_ROOT/startup.log" ]]; then
 else
   pass 'startup does not run fetch, fastfetch, Bun, Python, fzf, thefuck, curl, or wget'
 fi
+
+# Fast-start mode must be quiet, skip eager integrations, and bind Tab to the
+# lazy completion loader without initializing compinit at startup.
+run_fast_shell 'exit' >"$TEMP_ROOT/fast-startup.out" 2>"$TEMP_ROOT/fast-startup.err"
+FAST_STARTUP_RC=$?
+assert_eq 0 "$FAST_STARTUP_RC" 'fast startup exits successfully'
+assert_eq 0 "$(wc -c <"$TEMP_ROOT/fast-startup.out")" 'fast startup emits no stdout'
+assert_no_stderr "$TEMP_ROOT/fast-startup.err" 'fast startup emits no stderr'
+FAST_PROBE=$(run_fast_shell '
+  print -r -- "atuin=${+functions[_atuin_search]} syntax=${+functions[fast_syntax]} complete=${+functions[_main_complete]} fast=${+functions[_mpz_fast_complete]}"
+  print -r -- "tab=$(bindkey -M emacs "^I")"
+' 2>"$TEMP_ROOT/fast-probe.err")
+FAST_PROBE_RC=$?
+assert_eq 0 "$FAST_PROBE_RC" 'fast startup probe exits successfully'
+assert_no_stderr "$TEMP_ROOT/fast-probe.err" 'fast startup probe emits no stderr'
+assert_contains "$FAST_PROBE" 'atuin=0 syntax=0 complete=0 fast=1' \
+  'fast startup defers optional integrations and installs the lazy completion loader'
+assert_contains "$FAST_PROBE" '_mpz_fast_complete' \
+  'fast startup binds Tab to the lazy completion loader'
+
+# A state path that cannot be created must degrade quietly instead of printing
+# mkdir errors or trying to write history into a nonexistent directory.
+UNWRITABLE_ROOT="$TEMP_ROOT/unwritable"
+mkdir -p \
+  "$UNWRITABLE_ROOT/home" \
+  "$UNWRITABLE_ROOT/zdot" \
+  "$UNWRITABLE_ROOT/config" \
+  "$UNWRITABLE_ROOT/cache" \
+  "$UNWRITABLE_ROOT/data"
+ln -s "$ROOT/.zshrc" "$UNWRITABLE_ROOT/zdot/.zshrc"
+ln -s "$ROOT/.zshenv" "$UNWRITABLE_ROOT/zdot/.zshenv"
+: >"$UNWRITABLE_ROOT/state-file"
+UNWRITABLE_OUT=$(
+  HOME="$UNWRITABLE_ROOT/home" \
+    XDG_CONFIG_HOME="$UNWRITABLE_ROOT/config" \
+    XDG_CACHE_HOME="$UNWRITABLE_ROOT/cache" \
+    XDG_STATE_HOME="$UNWRITABLE_ROOT/state-file" \
+    XDG_DATA_HOME="$UNWRITABLE_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$UNWRITABLE_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/unwritable.log" \
+    /usr/bin/zsh -lic 'print -r -- "HFILE=$HISTFILE"' \
+    2>"$UNWRITABLE_ROOT/startup.err"
+)
+UNWRITABLE_RC=$?
+assert_eq 0 "$UNWRITABLE_RC" 'startup succeeds when the state directory is unavailable'
+assert_eq 'HFILE=/dev/null' "$UNWRITABLE_OUT" \
+  'unavailable state directory falls back to a safe history file'
+assert_no_stderr "$UNWRITABLE_ROOT/startup.err" \
+  'unavailable state directory emits no startup diagnostics'
+
+# An unwritable cache directory must similarly skip the optional syntax theme
+# quietly instead of leaking mkdir/chmod diagnostics into startup.
+UNWRITABLE_CACHE_ROOT="$TEMP_ROOT/unwritable-cache"
+mkdir -p \
+  "$UNWRITABLE_CACHE_ROOT/home" \
+  "$UNWRITABLE_CACHE_ROOT/zdot" \
+  "$UNWRITABLE_CACHE_ROOT/config" \
+  "$UNWRITABLE_CACHE_ROOT/state" \
+  "$UNWRITABLE_CACHE_ROOT/data"
+ln -s "$ROOT/.zshrc" "$UNWRITABLE_CACHE_ROOT/zdot/.zshrc"
+ln -s "$ROOT/.zshenv" "$UNWRITABLE_CACHE_ROOT/zdot/.zshenv"
+: >"$UNWRITABLE_CACHE_ROOT/cache-file"
+UNWRITABLE_CACHE_OUT=$(
+  HOME="$UNWRITABLE_CACHE_ROOT/home" \
+    XDG_CONFIG_HOME="$UNWRITABLE_CACHE_ROOT/config" \
+    XDG_CACHE_HOME="$UNWRITABLE_CACHE_ROOT/cache-file" \
+    XDG_STATE_HOME="$UNWRITABLE_CACHE_ROOT/state" \
+    XDG_DATA_HOME="$UNWRITABLE_CACHE_ROOT/data" \
+    ATUIN_HOME="$TEMP_ROOT/atuin-home" \
+    ATUIN_CONFIG_DIR="$TEMP_ROOT/config/atuin" \
+    ZDOTDIR="$UNWRITABLE_CACHE_ROOT/zdot" \
+    PATH="$TEMP_ROOT/shims:$PATH" \
+    MPZ_TEST_LOG="$TEMP_ROOT/unwritable-cache.log" \
+    /usr/bin/zsh -lic 'print -r -- OK' \
+    2>"$UNWRITABLE_CACHE_ROOT/startup.err"
+)
+UNWRITABLE_CACHE_RC=$?
+assert_eq 0 "$UNWRITABLE_CACHE_RC" 'startup succeeds when the cache directory is unavailable'
+assert_eq 'OK' "$UNWRITABLE_CACHE_OUT" 'unavailable cache directory still starts the shell'
+assert_no_stderr "$UNWRITABLE_CACHE_ROOT/startup.err" \
+  'unavailable cache directory emits no startup diagnostics'
 
 # Unset, empty, and relative XDG base directories normalize to absolute values
 # under HOME before the runtime derives MPZ_USER_CONFIG_DIR from them.

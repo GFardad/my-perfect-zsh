@@ -1,7 +1,11 @@
 # Local history policy: bounded, append-only, duplicate-resistant, and private.
 
 if [[ -z "${HISTFILE-}" ]]; then
-  typeset -g HISTFILE="$XDG_STATE_HOME/zsh/history"
+  if [[ -d "$XDG_STATE_HOME/zsh" && -w "$XDG_STATE_HOME/zsh" ]]; then
+    typeset -g HISTFILE="$XDG_STATE_HOME/zsh/history"
+  else
+    typeset -g HISTFILE=/dev/null
+  fi
 fi
 typeset -g HISTSIZE=50000
 typeset -g SAVEHIST=50000

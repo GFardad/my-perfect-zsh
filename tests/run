@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 RUN_PERF=1
 
+# The default suites exercise the full feature set; fast-mode behavior is
+# covered by its own dedicated suite below. Do not inherit a caller's opt-in.
+unset MPZ_FAST_STARTUP MPZ_STARTUP_FASTFETCH MPZ_FAST_COMPLETION_READY
+
 while (($#)); do
   case "$1" in
     --no-perf) RUN_PERF=0 ;;
@@ -54,6 +58,8 @@ run_suite py-compile python3 -m py_compile \
   "$ROOT/tests/pty_smoke.py" "$ROOT/tests/installer_tty.py"
 rm -rf "$ROOT/tests/__pycache__"
 run_suite pty python3 "$ROOT/tests/pty_smoke.py"
+run_suite pty-fast env MPZ_FAST_STARTUP=1 MPZ_STARTUP_FASTFETCH=0 \
+  python3 "$ROOT/tests/pty_smoke.py"
 
 if (( RUN_PERF )); then
   "$ROOT/scripts/benchmark.sh" 30

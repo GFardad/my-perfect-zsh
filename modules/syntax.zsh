@@ -2,10 +2,13 @@
 # checkout so the upstream plugin never reaches its network fallback.
 
 typeset -g FAST_WORK_DIR="$XDG_CACHE_HOME/fast-syntax-highlighting"
-command mkdir -p "$FAST_WORK_DIR"
-command chmod 700 "$FAST_WORK_DIR"
-
 typeset -g _mpz_fast_syntax_ready=1
+if ! command mkdir -p -m 700 "$FAST_WORK_DIR" 2>/dev/null ||
+  [[ ! -d "$FAST_WORK_DIR" || ! -w "$FAST_WORK_DIR" ]]; then
+  _mpz_fast_syntax_ready=0
+else
+  command chmod 700 "$FAST_WORK_DIR" 2>/dev/null || true
+fi
 _mpz_prepare_fast_syntax_theme() {
   local theme_file="$FAST_WORK_DIR/secondary_theme.zsh"
   local theme_source="$MPZ_VENDOR_DIR/fast-syntax-highlighting/share/free_theme.zsh"
@@ -27,7 +30,7 @@ _mpz_prepare_fast_syntax_theme() {
       return 1
     fi
   else
-    if ! : > "$temporary" 2>/dev/null; then
+    if ! : >"$temporary" 2>/dev/null; then
       rm -f -- "$temporary"
       print -u2 -- 'syntax: could not create the local theme; highlighter disabled'
       typeset -g _mpz_fast_syntax_ready=0
@@ -35,7 +38,7 @@ _mpz_prepare_fast_syntax_theme() {
     fi
   fi
 
-  if ! command chmod 600 "$temporary" 2>/dev/null || \
+  if ! command chmod 600 "$temporary" 2>/dev/null ||
     ! command mv -f "$temporary" "$theme_file" 2>/dev/null; then
     rm -f -- "$temporary"
     print -u2 -- 'syntax: could not install the local theme; highlighter disabled'
@@ -44,10 +47,12 @@ _mpz_prepare_fast_syntax_theme() {
   fi
 }
 
-_mpz_prepare_fast_syntax_theme
+if ((_mpz_fast_syntax_ready)); then
+  _mpz_prepare_fast_syntax_theme
+fi
 unfunction _mpz_prepare_fast_syntax_theme
 
-if (( _mpz_fast_syntax_ready )) && \
+if ((_mpz_fast_syntax_ready)) &&
   [[ -r "$MPZ_VENDOR_DIR/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh" ]]; then
   source "$MPZ_VENDOR_DIR/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
 fi

@@ -205,6 +205,7 @@ output, process arguments, logs, prompts, or transcripts.
 | Bun missing | Deferred completion stays absent; a transient failure remains retryable |
 | thefuck missing | `fuck` returns 127 and remains retryable |
 | P10k missing | No custom prompt is installed; the shell still starts |
+| Unwritable XDG state or cache directory | Startup stays silent; history falls back to `/dev/null` and the optional syntax theme is disabled |
 | Clipboard tool missing | Falls back from `wl-copy`/`wl-paste` to `xclip`, then OSC 52 (copy-only), then quiet no-op without modifying the buffer |
 | Local file writes stdout | stdout is suppressed; stderr remains visible |
 

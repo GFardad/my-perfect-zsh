@@ -13,12 +13,6 @@ TEMPORARY_MARKER=''
 log() { printf 'import-history: %s\n' "$*"; }
 die() { printf 'import-history: error: %s\n' "$*" >&2; exit 1; }
 
-remove_transaction() {
-  [[ -z "$TRANSACTION_DIR" ]] || rm -rf -- "$TRANSACTION_DIR"
-  TRANSACTION_DIR=''
-  rm -f -- "$JOURNAL"
-}
-
 complete_marker() {
   TEMPORARY_MARKER=$(mktemp "$ZSH_STATE_DIR/.legacy-marker.XXXXXX")
   : > "$TEMPORARY_MARKER"
