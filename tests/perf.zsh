@@ -46,7 +46,7 @@ fi
 # sample to describe the configuration rather than competing load. A loaded
 # machine produces numbers that look like a regression, so the measurement is
 # refused instead of reported, and the load is printed alongside any result.
-typeset -g LOAD1='' LOAD_CORES=0
+typeset -g LOAD1='' LOAD_CORES=0 LOAD_LABEL='unavailable'
 load_snapshot() {
   local line cores
   line=$(</proc/loadavg 2>/dev/null) || return 1
@@ -59,6 +59,7 @@ load_snapshot() {
 }
 
 if load_snapshot; then
+  LOAD_LABEL="${LOAD1} (${LOAD_CORES} cores)"
   # zsh compares decimal load averages with <-> only for integers, so the
   # comparison is done in awk with an exact threshold.
   refuse_after=$(awk -v cores="$LOAD_CORES" -v factor="${MPZ_LOAD_REFUSE_FACTOR:-2}" \
@@ -158,6 +159,7 @@ P50_MS=$(sed -n "${P50_INDEX}p" "$TEMP_ROOT/samples")
 P95_MS=$(sed -n "${P95_INDEX}p" "$TEMP_ROOT/samples")
 MAX_MS=$(tail -n 1 "$TEMP_ROOT/samples")
 
+print -r -- "load: ${LOAD_LABEL}"
 print -r -- "cold: ${COLD_MS} ms (budget ${COLD_BUDGET_MS} ms)"
 print -r -- "warm p50: ${P50_MS} ms (budget ${P50_BUDGET_MS} ms)"
 print -r -- "warm p95: ${P95_MS} ms (budget ${P95_BUDGET_MS} ms)"
