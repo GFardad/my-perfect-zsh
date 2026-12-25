@@ -192,7 +192,9 @@ output, process arguments, logs, prompts, or transcripts.
 
 ## Security decisions
 
-- Evaluate output only from locally installed binaries.
+- Evaluate output only from locally installed binaries. Generated Atuin and
+  worktrunk init output is cached in a private mode-700 XDG cache directory
+  keyed by binary metadata; a changed binary or mismatched cache regenerates it.
 - Never evaluate downloaded shell code during startup.
 - Keep completion's security audit enabled.
 - Do not weaken Go checksum verification or force a global direct proxy.

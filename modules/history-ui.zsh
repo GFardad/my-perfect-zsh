@@ -3,9 +3,14 @@
 typeset -g MPZ_ATUIN_PRIVACY_WRAPPED=
 
 if (( $+commands[atuin] )); then
-  # Atuin registers ZLE widgets unconditionally. A non-terminal interactive
-  # shell (`zsh -ic`) has no ZLE, so discard only that registration diagnostic.
-  eval "$(atuin init zsh --disable-up-arrow --disable-ai 2>/dev/null)" 2>/dev/null
+  if (( $+functions[_mpz_cached_init] )); then
+    eval "$(_mpz_cached_init atuin atuin init zsh \
+      --disable-up-arrow --disable-ai 2>/dev/null)" 2>/dev/null
+  else
+    # Atuin registers ZLE widgets unconditionally. A non-terminal interactive
+    # shell (`zsh -ic`) has no ZLE, so discard only that registration diagnostic.
+    eval "$(atuin init zsh --disable-up-arrow --disable-ai 2>/dev/null)" 2>/dev/null
+  fi
 
   # Atuin's preexec hook receives the command after Zsh has stripped leading
   # whitespace, which would defeat `history_filter`. Preserve its hook while

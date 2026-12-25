@@ -323,6 +323,10 @@ the limits. Any measured run also prints the load that produced the numbers.
 Each shell sample is bounded by `MPZ_PERF_TIMEOUT` seconds (default 10), so a
 wedged startup fails the benchmark instead of hanging it.
 
+Warm shells cache the generated Atuin and worktrunk init scripts under
+`$XDG_CACHE_HOME/my-perfect-zsh/` keyed by the resolved binary metadata and
+zsh version, so an upgrade or modified binary regenerates them automatically.
+
 ### Fast startup mode
 
 Set `MPZ_FAST_STARTUP=1` for a minimal startup critical path:

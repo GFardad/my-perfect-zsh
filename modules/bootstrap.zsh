@@ -65,3 +65,79 @@ if [[ -z ${ATUIN_CONFIG_DIR-} ]]; then
   fi
   export ATUIN_CONFIG_DIR
 fi
+
+# Cache trusted shell-init output rendered by local tools. The generated code
+# depends on the resolved binary and arguments, so a private cache keyed by
+# binary metadata avoids starting the tool on every warm shell.
+_mpz_cached_init() {
+  local cache_name="$1"
+  shift
+  local program="$1"
+  shift
+  local cache_dir="$XDG_CACHE_HOME/my-perfect-zsh"
+  local cache_file="$cache_dir/${cache_name}-init.zsh"
+  local tool_path="${commands[$program]-}"
+  local key='' header='' init='' tmp=''
+  local -i dir_private=0
+  local -A _mpz_init_stat
+
+  case "$cache_name" in
+    ''|*[^a-zA-Z0-9_-]*) return 1 ;;
+  esac
+
+  if [[ -n "$tool_path" && -x "$tool_path" ]] &&
+    zmodload -F zsh/stat b:zstat 2>/dev/null &&
+    zstat -L -H _mpz_init_stat -- "$tool_path" 2>/dev/null; then
+    key="${cache_name}|${program}|${tool_path}|${_mpz_init_stat[size]}|${_mpz_init_stat[mtime]}|${_mpz_init_stat[ctime]}|${_mpz_init_stat[inode]}|${ZSH_VERSION}|${(j:|:)@}"
+  fi
+
+  if [[ -n "$key" && -d "$cache_dir" && ! -L "$cache_dir" && -w "$cache_dir" ]] &&
+    zstat -H _mpz_init_stat -- "$cache_dir" 2>/dev/null &&
+    (( _mpz_init_stat[uid] == EUID &&
+      (_mpz_init_stat[mode] & 8#777) == 8#700 )); then
+    dir_private=1
+    if [[ -f "$cache_file" && ! -L "$cache_file" && -r "$cache_file" ]]; then
+      IFS= read -r header < "$cache_file" 2>/dev/null
+      if [[ "$header" == "# mpz-init:$key" ]]; then
+        print -r -- "$(<"$cache_file")"
+        return 0
+      fi
+    fi
+  fi
+
+  if [[ -n "$tool_path" ]]; then
+    init=$(command "$program" "$@")
+  fi
+
+  if [[ -n "$key" && -n "$init" ]]; then
+    if (( ! dir_private )); then
+      [[ -d "$cache_dir" ]] ||
+        command mkdir -p -m 700 -- "$cache_dir" 2>/dev/null || true
+      if [[ -d "$cache_dir" && ! -L "$cache_dir" && -w "$cache_dir" ]] &&
+        zstat -H _mpz_init_stat -- "$cache_dir" 2>/dev/null; then
+        if (( _mpz_init_stat[uid] == EUID )); then
+          if (( (_mpz_init_stat[mode] & 8#777) != 8#700 )); then
+            command chmod 700 -- "$cache_dir" 2>/dev/null || true
+            zstat -H _mpz_init_stat -- "$cache_dir" 2>/dev/null || true
+          fi
+          if (( _mpz_init_stat[uid] == EUID &&
+            (_mpz_init_stat[mode] & 8#777) == 8#700 )); then
+            dir_private=1
+          fi
+        fi
+      fi
+    fi
+    if (( dir_private )); then
+      tmp="$cache_file.tmp.$$"
+      if (umask 077; print -r -- "# mpz-init:$key"$'\n'"$init" >| "$tmp") \
+        2>/dev/null &&
+        command mv -f -- "$tmp" "$cache_file" 2>/dev/null; then
+        :
+      else
+        command rm -f -- "$tmp" 2>/dev/null || true
+      fi
+    fi
+  fi
+
+  print -r -- "$init"
+}

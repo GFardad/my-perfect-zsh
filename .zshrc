@@ -73,8 +73,13 @@ if (( ${MPZ_FAST_STARTUP:-0} )); then
 fi
 
 if (( ! ${MPZ_FAST_STARTUP:-0} )) && command -v wt >/dev/null 2>&1; then
-  eval "$(command wt config shell init zsh)"
+  if (( $+functions[_mpz_cached_init] )); then
+    eval "$(_mpz_cached_init worktrunk wt config shell init zsh)"
+  else
+    eval "$(command wt config shell init zsh)"
+  fi
 fi
+unfunction _mpz_cached_init 2>/dev/null || true
 
 # Keep the prompt path under the startup budget: the compact system block is
 # rendered asynchronously after the prompt has appeared.
