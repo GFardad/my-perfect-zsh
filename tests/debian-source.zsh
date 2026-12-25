@@ -94,6 +94,7 @@ assert_file "$tarball" '.tar.xz is written'
 assert_file "$changes" '.changes is written'
 assert_contains "$(<"$dsc")" 'Format: 3.0 (native)' '.dsc uses the native format'
 assert_contains "$(<"$changes")" 'Architecture: source' '.changes is source-only'
+assert_contains "$(<"$changes")" 'Distribution: noble' 'PPA upload targets an Ubuntu series'
 
 extract="$tmp/extract"
 if [[ -f "$dsc" ]] && dpkg-source -x "$dsc" "$extract" >"$tmp/extract.log" 2>&1; then

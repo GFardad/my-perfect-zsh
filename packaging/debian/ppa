@@ -13,8 +13,9 @@ KEY_ID=${GPG_KEY_ID:-}
 PRIVATE_KEY=${GPG_PRIVATE_KEY:-}
 
 PACKAGE='my-perfect-zsh'
-MAINTAINER='GFardad <GFardad@users.noreply.github.com>'
+MAINTAINER='Fardad Hamvar <fardad.hamvar.dev@gmail.com>'
 UPSTREAM='https://github.com/GFardad/my-perfect-zsh'
+PPA_DISTRIBUTION=${PPA_DISTRIBUTION:-noble}
 
 die() {
   printf 'debian/ppa: %s\n' "$*" >&2
@@ -29,6 +30,7 @@ Build a native Debian source package in ${PPA_OUTPUT:-dist/ppa}.
 
 Environment:
   PPA_OUTPUT        output directory (default: dist/ppa in the repository)
+  PPA_DISTRIBUTION  Ubuntu series in debian/changelog (default: noble)
   GPG_PRIVATE_KEY   armored secret key imported into the current GNUPGHOME
   GPG_KEY_ID        key used for signing (default: the available secret key)
   LAUNCHPAD_PPA     dput target; uploads the signed .changes when set
@@ -65,7 +67,7 @@ install -m644 -- "$ROOT/LICENSE" "$source_dir/LICENSE"
 
 changelog_date=$(LC_ALL=C date -R) || die 'cannot format the changelog date'
 cat >"$source_dir/debian/changelog" <<EOF
-$PACKAGE ($version) unstable; urgency=medium
+$PACKAGE ($version) $PPA_DISTRIBUTION; urgency=medium
 
   * Native source package for the Launchpad PPA.
 
