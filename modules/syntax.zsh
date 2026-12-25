@@ -3,11 +3,18 @@
 
 typeset -g FAST_WORK_DIR="$XDG_CACHE_HOME/fast-syntax-highlighting"
 typeset -g _mpz_fast_syntax_ready=1
-if ! command mkdir -p -m 700 "$FAST_WORK_DIR" 2>/dev/null ||
-  [[ ! -d "$FAST_WORK_DIR" || ! -w "$FAST_WORK_DIR" ]]; then
+if [[ ! -d "$FAST_WORK_DIR" ]]; then
+  command mkdir -p -m 700 -- "$FAST_WORK_DIR" 2>/dev/null || true
+fi
+if [[ ! -d "$FAST_WORK_DIR" || ! -w "$FAST_WORK_DIR" ]]; then
   _mpz_fast_syntax_ready=0
+elif zmodload -F zsh/stat b:zstat 2>/dev/null &&
+  zstat -H _mpz_fast_syntax_dir_stat -- "$FAST_WORK_DIR" 2>/dev/null; then
+  (((_mpz_fast_syntax_dir_stat[mode] & 8#777) == 8#700)) ||
+    command chmod 700 -- "$FAST_WORK_DIR" 2>/dev/null || true
+  unset _mpz_fast_syntax_dir_stat
 else
-  command chmod 700 "$FAST_WORK_DIR" 2>/dev/null || true
+  command chmod 700 -- "$FAST_WORK_DIR" 2>/dev/null || true
 fi
 _mpz_prepare_fast_syntax_theme() {
   local theme_file="$FAST_WORK_DIR/secondary_theme.zsh"
