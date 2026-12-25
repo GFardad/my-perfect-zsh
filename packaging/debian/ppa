@@ -97,7 +97,7 @@ chmod 755 -- "$source_dir/debian/rules"
 printf '3.0 (native)\n' >"$source_dir/debian/source/format"
 cat >"$source_dir/debian/my-perfect-zsh.install" <<'EOF'
 packaging/my-perfect-zsh usr/bin/
-LICENSE usr/share/doc/my-perfect-zsh/copyright
+LICENSE usr/share/doc/my-perfect-zsh/
 EOF
 
 {

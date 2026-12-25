@@ -104,6 +104,8 @@ if [[ -f "$dsc" ]] && dpkg-source -x "$dsc" "$extract" >"$tmp/extract.log" 2>&1;
     'control names the source package'
   assert_mode "$extract/packaging/my-perfect-zsh" 755 \
     'extracted launcher keeps mode 755'
+  assert_contains "$(<"$extract/debian/my-perfect-zsh.install")" 'LICENSE usr/share/doc/my-perfect-zsh/' \
+    'install mapping places LICENSE in the doc directory'
   changelog_version=$(sed -n '1s/^my-perfect-zsh (\([^)]*\)).*/\1/p' \
     "$extract/debian/changelog")
   assert_eq "$version" "$changelog_version" \
