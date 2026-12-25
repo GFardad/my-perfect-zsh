@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a reproducible problem with My Perfect ZSH
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please remove secrets, tokens, private paths, and history contents before posting.
+        For suspected security vulnerabilities, use the private reporting link in SECURITY.md instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem and its impact.
+      placeholder: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest command sequence that triggers it.
+      placeholder: |
+        1. Run ...
+        2. Press ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: My Perfect ZSH version
+      description: Release tag or commit SHA.
+      placeholder: v0.1.28
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: Distribution, terminal, and Zsh version.
+      placeholder: Arch Linux, kitty, zsh 5.9
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Relevant output from `mpz status`, `mpz check`, or a benchmark run, with private data removed.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and Discussions for this problem.
+          required: true
+        - label: I removed secrets, tokens, and sensitive history from this report.
+          required: true

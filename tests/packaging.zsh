@@ -194,15 +194,18 @@ assert_eq "$launcher_sum"$'\n'"$license_sum" \
 
 expected_srcinfo=$(printf '%s\n' \
   'pkgbase = my-perfect-zsh' \
-  $'\tpkgdesc = Bootstrap installer for the My Perfect ZSH configuration' \
+  $'\tpkgdesc = Fast, private, reversible Zsh configuration installer' \
   $'\tpkgver = 0.1.5' \
   $'\tpkgrel = 1' \
-  $'\turl = https://github.com/GFardad/my-perfect-zsh' \
+  $'\turl = https://gfardad.github.io/my-perfect-zsh/' \
   $'\tarch = any' \
   $'\tlicense = MIT' \
   $'\tdepends = bash' \
   $'\tdepends = git' \
   $'\tdepends = zsh' \
+  $'\toptdepends = atuin: fuzzy shell history' \
+  $'\toptdepends = zoxide: smarter directory navigation' \
+  $'\toptdepends = fzf: fuzzy finder' \
   $'\tsource = my-perfect-zsh' \
   $'\tsource = LICENSE' \
   $'\tsha256sums = '"$launcher_sum" \

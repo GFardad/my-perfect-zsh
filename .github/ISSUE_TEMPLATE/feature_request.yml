@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a focused improvement to My Perfect ZSH
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What workflow or limitation is this solving?
+      placeholder: Describe the problem before proposing a solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should My Perfect ZSH do instead?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you considered.
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Project constraints
+      description: My Perfect ZSH keeps startup quiet, keys explicitly owned, and changes reversible.
+      options:
+        - label: This does not add network access, downloaded code evaluation, or background daemons at startup.
+          required: true
+        - label: This preserves one explicit owner per reserved key.
+          required: true
+        - label: Any config or install change can be backed up or rolled back.
+          required: true

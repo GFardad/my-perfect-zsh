@@ -18,7 +18,7 @@ die() {
 
 render_srcinfo() {
   local pkgname='' pkgdesc='' pkgver='' pkgrel='' url=''
-  local -a arch=() license=() depends=() source=() sha256sums=()
+  local -a arch=() license=() depends=() optdepends=() source=() sha256sums=()
 
   # shellcheck source=/dev/null
   . "$PKGBUILD"
@@ -36,6 +36,9 @@ render_srcinfo() {
   done
   for value in "${depends[@]}"; do
     printf '\tdepends = %s\n' "$value"
+  done
+  for value in "${optdepends[@]}"; do
+    printf '\toptdepends = %s\n' "$value"
   done
   for value in "${source[@]}"; do
     printf '\tsource = %s\n' "$value"

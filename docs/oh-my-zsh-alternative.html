@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Perfect ZSH vs Oh My Zsh — fast, private Linux Zsh setup</title>
+  <meta name="description"
+    content="Compare My Perfect ZSH with Oh My Zsh: pinned modules, one owner for every reserved key, smart two-stage Tab, 50 ms startup, privacy defaults, and reversible restore points.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="My Perfect ZSH vs Oh My Zsh">
+  <meta property="og:description"
+    content="A Linux-first, pinned Zsh setup with explicit key ownership, privacy defaults, and reversible restore points.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="My Perfect ZSH vs Oh My Zsh">
+  <meta name="twitter:description"
+    content="A fast, private, reversible Linux-first Zsh setup with pinned modules and smart two-stage Tab.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebPage",
+          "name": "My Perfect ZSH vs Oh My Zsh",
+          "url": "https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html",
+          "description": "Compare My Perfect ZSH with Oh My Zsh: pinned modules, explicit key ownership, 50 ms startup, privacy defaults, and reversible restore points.",
+          "inLanguage": "en",
+          "author": {
+            "@type": "Person",
+            "name": "GFardad",
+            "url": "https://github.com/GFardad"
+          },
+          "isPartOf": {
+            "@type": "WebSite",
+            "name": "My Perfect ZSH",
+            "url": "https://gfardad.github.io/my-perfect-zsh/"
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Is My Perfect ZSH an Oh My Zsh plugin or theme?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. My Perfect ZSH is a standalone Linux-first Zsh configuration built from ordered modules and pinned dependency commits. It is not loaded into Oh My Zsh and has no Oh My Zsh runtime."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I migrate my existing .zshrc?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. The installer previews a dry run and offers four migration modes: replace with backups, replace plus migrated keybinds, replace plus migrated keybinds, aliases, exports and options, or keep your existing startup files untouched."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Is My Perfect ZSH faster than Oh My Zsh?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "My Perfect ZSH measures 50 ms warm p50 startup under its 60 ms budget on the reference machine, with zero network calls and no background gitstatus daemon. Oh My Zsh startup depends heavily on the plugins and theme you enable, so we do not publish a head-to-head benchmark."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does it work on macOS?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Linux is the supported runtime right now, with Zsh 5.8 or newer and Git. macOS is not currently tested or supported."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does startup access the network?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. Startup evaluates no downloaded shell code and makes zero network calls. Only the installer contacts GitHub to fetch pinned checkouts, and optional tools load lazily."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I undo changes?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "The installer backs up replaced startup files. After installation, mpz snapshot captures configs and history, mpz restore show previews exact changes, and mpz restore latest rolls back while first snapshotting the current state so the restore is itself reversible."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I customize it?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. Use ~/.config/my-perfect-zsh/local.zsh or local.d/*.zsh for machine-local settings, or run the guided configuration wizard. The reserved keymap is reapplied after local files so owned keys stay stable."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How is it packaged?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or signed GitHub Release tarball and .deb artifacts."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="oh-my-zsh-alternative.html" aria-current="page">Compare</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z" />
+          </svg>
+          Star on GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a>
+          <span aria-hidden="true">/</span>
+          <span>Compare</span>
+        </nav>
+        <p class="kicker">Comparison guide</p>
+        <h1>My Perfect ZSH vs Oh My Zsh</h1>
+        <p class="lede">Oh My Zsh is a mature plugin framework with a huge ecosystem. My Perfect ZSH takes a different
+          route: a Linux-first configuration with pinned modules, one explicit owner for every reserved key,
+          privacy-safe defaults, and reversible restore points.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="index.html#install">Install My Perfect ZSH</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="section-head">
+          <h2>What actually changes</h2>
+          <p>Both projects configure Zsh. The differences are in how they organize configuration, own keys, handle
+            privacy, and let you roll back.</p>
+        </div>
+
+        <p class="table-hint" aria-hidden="true">Scroll sideways to see all columns →</p>
+        <div class="compare-table-wrap" tabindex="0" role="region" aria-label="Feature comparison table">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Aspect</th>
+                <th scope="col">My Perfect ZSH</th>
+                <th scope="col">Oh My Zsh</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Model</th>
+                <td>Standalone ordered module list with pinned dependency commits in <code>deps.lock</code>.</td>
+                <td>Plugin and theme framework with a large community ecosystem.</td>
+              </tr>
+              <tr>
+                <th scope="row">Reserved keys</th>
+                <td>One displayed owner per key; <code>modules/keys.zsh</code> is the final enforcement point.</td>
+                <td>Plugins and themes can add or override bindings; conflicts depend on load order.</td>
+              </tr>
+              <tr>
+                <th scope="row">Tab behavior</th>
+                <td>Smart two-stage Tab: fill newest matching history entry, then restore prefix and open completion.
+                </td>
+                <td>Whatever the enabled plugins provide; commonly plain completion or history search.</td>
+              </tr>
+              <tr>
+                <th scope="row">Startup profile</th>
+                <td>50 ms warm p50 under a 60 ms budget; no animation, network calls, or gitstatus daemon at startup.
+                </td>
+                <td>Depends on the enabled plugins and theme; not benchmarked here.</td>
+              </tr>
+              <tr>
+                <th scope="row">Privacy defaults</th>
+                <td>Atuin auto-sync and update checks off; leading-whitespace commands excluded from Zsh and Atuin
+                  history; <code>compaudit</code> enabled.</td>
+                <td>Feature-dependent; plugins such as Atuin or history filters can add similar behavior.</td>
+              </tr>
+              <tr>
+                <th scope="row">Rollback</th>
+                <td>Installer backups plus <code>mpz snapshot</code> / <code>mpz restore</code> with dry-run previews
+                  and pre-restore snapshots.</td>
+                <td>Installer backup of previous startup files; plugin/theme state managed separately.</td>
+              </tr>
+              <tr>
+                <th scope="row">Platforms</th>
+                <td>Linux with Zsh 5.8+ (tested); macOS is not supported or tested.</td>
+                <td>Broad support across Unix-like systems, including macOS.</td>
+              </tr>
+              <tr>
+                <th scope="row">Packaging</th>
+                <td>Install script, Arch AUR, Ubuntu PPA, signed tarball and <code>.deb</code> releases.</td>
+                <td>Install script and distribution packages maintained by the community.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Which should you choose?</strong>
+          <p>Pick Oh My Zsh if you want its plugin and theme ecosystem or need macOS. Pick My Perfect ZSH if you want a
+            Linux-first, pinned setup where keys have one owner, startup makes no network calls, privacy defaults are
+            explicit, and every change has a tested rollback path.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section faq-section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Frequently asked questions</h2>
+          <p>Straight answers about migration, performance, privacy, and maintenance.</p>
+        </div>
+
+        <div class="faq-list">
+          <article class="faq-item">
+            <h3>Is My Perfect ZSH an Oh My Zsh plugin or theme?</h3>
+            <p>No. My Perfect ZSH is a standalone Linux-first Zsh configuration built from ordered modules and pinned
+              dependency commits. It is not loaded into Oh My Zsh and has no Oh My Zsh runtime.</p>
+          </article>
+          <article class="faq-item">
+            <h3>Can I migrate my existing .zshrc?</h3>
+            <p>Yes. The installer previews a dry run and offers four migration modes: replace with backups, replace plus
+              migrated keybinds, replace plus migrated keybinds, aliases, exports and options, or keep your existing
+              startup files untouched.</p>
+          </article>
+          <article class="faq-item">
+            <h3>Is My Perfect ZSH faster than Oh My Zsh?</h3>
+            <p>My Perfect ZSH measures 50 ms warm p50 startup under its 60 ms budget on the reference machine, with zero
+              network calls and no background gitstatus daemon. Oh My Zsh startup depends heavily on the plugins and
+              theme you enable, so we do not publish a head-to-head benchmark.</p>
+          </article>
+          <article class="faq-item">
+            <h3>Does it work on macOS?</h3>
+            <p>Linux is the supported runtime right now, with Zsh 5.8 or newer and Git. macOS is not currently tested or
+              supported.</p>
+          </article>
+          <article class="faq-item">
+            <h3>Does startup access the network?</h3>
+            <p>No. Startup evaluates no downloaded shell code and makes zero network calls. Only the installer contacts
+              GitHub to fetch pinned checkouts, and optional tools load lazily.</p>
+          </article>
+          <article class="faq-item">
+            <h3>How do I undo changes?</h3>
+            <p>The installer backs up replaced startup files. After installation, <code>mpz snapshot</code> captures
+              configs and history, <code>mpz restore show</code> previews exact changes, and <code>mpz restore
+                latest</code> rolls back while first snapshotting the current state so the restore is itself reversible.
+            </p>
+          </article>
+          <article class="faq-item">
+            <h3>Can I customize it?</h3>
+            <p>Yes. Use <code>~/.config/my-perfect-zsh/local.zsh</code> or <code>local.d/*.zsh</code> for machine-local
+              settings, or run the guided configuration wizard. The reserved keymap is reapplied after local files so
+              owned keys stay stable.</p>
+          </article>
+          <article class="faq-item">
+            <h3>How is it packaged?</h3>
+            <p>Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or signed GitHub Release
+              tarball and <code>.deb</code> artifacts.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Try it in 60 seconds.</h2>
+        <p>Clone, run the installer, and keep your existing config if you change your mind. If it saves you setup time,
+          star the repository.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh/discussions">Ask a question</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="index.html">Home</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh#readme">README</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/issues">Issues</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a
+          href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+
+</html>
