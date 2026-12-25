@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="28" viewBox="0 0 236 28" role="img" aria-label="Built with My Perfect ZSH">
+  <rect width="236" height="28" rx="6" fill="#07110f" stroke="#2f594c"/>
+  <rect x="1.5" y="1.5" width="78" height="25" rx="5" fill="#0e1f1b"/>
+  <text x="40" y="18.5" text-anchor="middle" font-family="Verdana, DejaVu Sans, sans-serif" font-size="11" fill="#9bb7ad">built with</text>
+  <text x="157" y="18.5" text-anchor="middle" font-family="Verdana, DejaVu Sans, sans-serif" font-size="11" font-weight="700" fill="#34d399">My Perfect ZSH</text>
+</svg>

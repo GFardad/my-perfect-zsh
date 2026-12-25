@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guides — install, benchmark, and speed up your Zsh setup</title>
+  <meta name="description" content="Step-by-step guides for My Perfect ZSH: install on Ubuntu or Arch Linux, make Zsh startup faster, and understand smart two-stage Tab completion.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/guides.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="My Perfect ZSH guides">
+  <meta property="og:description" content="Install on Ubuntu or Arch, make Zsh faster, and learn how smart two-stage Tab works.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/guides.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      "name": "My Perfect ZSH guides",
+      "url": "https://gfardad.github.io/my-perfect-zsh/guides.html",
+      "description": "Step-by-step guides for installing, speeding up, and understanding My Perfect ZSH.",
+      "author": {"@type": "Person", "name": "GFardad", "url": "https://github.com/GFardad"},
+      "hasPart": [
+        {"@type": "HowTo", "name": "Install My Perfect ZSH on Ubuntu", "url": "https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html"},
+        {"@type": "HowTo", "name": "Install My Perfect ZSH on Arch Linux", "url": "https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html"},
+        {"@type": "Article", "name": "How to make Zsh startup faster", "url": "https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html"},
+        {"@type": "Article", "name": "Smart two-stage Tab for Zsh", "url": "https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html"}
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html">Benchmark</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a><span aria-hidden="true">/</span><span>Guides</span>
+        </nav>
+        <p class="kicker">Guides</p>
+        <h1>Install it. Speed it up. Understand it.</h1>
+        <p class="lede">Practical guides for installing My Perfect ZSH on Ubuntu or Arch Linux, making any Zsh startup faster, and understanding the smart two-stage Tab widget.</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="bento">
+          <article class="bento-card">
+            <h3>Install on Ubuntu</h3>
+            <p>Use the Ubuntu PPA or clone the repository, then verify with <code>mpz status</code> and roll back safely.</p>
+            <div class="row"><a class="btn btn-primary btn-small" href="install-zsh-ubuntu.html">Read Ubuntu guide</a></div>
+          </article>
+          <article class="bento-card">
+            <h3>Install on Arch Linux</h3>
+            <p>Install from the AUR with <code>yay -S my-perfect-zsh</code>, run the launcher, and review the migration and rollback options.</p>
+            <div class="row"><a class="btn btn-primary btn-small" href="install-zsh-arch.html">Read Arch guide</a></div>
+          </article>
+          <article class="bento-card">
+            <h3>Make Zsh faster</h3>
+            <p>A practical checklist: measure first, remove duplicate startup work, avoid startup networking and daemons, cache trusted tool init, lazy-load optional tools.</p>
+            <div class="row"><a class="btn btn-primary btn-small" href="make-zsh-faster.html">Read speed guide</a></div>
+          </article>
+          <article class="bento-card">
+            <h3>Smart two-stage Tab</h3>
+            <p>How Tab fills newest matching history first, then restores your prefix and opens completion — with guards and fallbacks.</p>
+            <div class="row"><a class="btn btn-primary btn-small" href="zsh-smart-tab.html">Read Tab guide</a></div>
+          </article>
+        </div>
+        <p style="margin-top:26px">More detail: <a href="fast-zsh-startup.html">startup deep dive</a> · <a href="zsh-benchmark.html">Zsh startup benchmark</a> · <a href="zsh-framework-comparison.html">framework comparison</a> · <a href="oh-my-zsh-alternative.html">Oh My Zsh comparison and FAQ</a>.</p>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Try it in 60 seconds.</h2>
+        <p>Clone, run the installer, and keep your existing config if you change your mind.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="zsh-benchmark.html">See benchmark</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="index.html">Home</a>
+          <a href="install-zsh-ubuntu.html">Ubuntu install</a>
+          <a href="install-zsh-arch.html">Arch install</a>
+          <a href="make-zsh-faster.html">Make Zsh faster</a>
+          <a href="zsh-smart-tab.html">Smart Tab</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to make Zsh startup faster — measure, remove, cache, verify</title>
+  <meta name="description" content="A practical Zsh startup optimization checklist: measure cold and warm startup, remove duplicate startup work, avoid network calls and daemons, cache trusted init, lazy-load optional tools.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How to make Zsh startup faster">
+  <meta property="og:description" content="Measure first, remove duplicate startup work, avoid network and daemons, cache trusted init, lazy-load optional tools.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Article",
+          "headline": "How to make Zsh startup faster",
+          "description": "A practical checklist for making Zsh startup faster without losing the features you rely on.",
+          "url": "https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html",
+          "datePublished": "2026-12-26",
+          "dateModified": "2026-12-26",
+          "inLanguage": "en",
+          "author": {"@type": "Person", "name": "GFardad", "url": "https://github.com/GFardad"}
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {"@type": "Question", "name": "What is a good Zsh startup time?", "acceptedAnswer": {"@type": "Answer", "text": "A common target for an interactive shell with completion, prompt, history, and syntax highlighting is under 60 ms warm p50. Measure both p50 and p95 on a quiet machine; cold startup includes completion cache construction."}},
+            {"@type": "Question", "name": "Why is my Zsh slow when my .zshrc looks short?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing is only in your .zshrc. Plugins, themes, distribution-wide startup files, command substitution, completion initialization, and network-capable initializers can all add time."}},
+            {"@type": "Question", "name": "Should I disable GLOBAL_RCS?", "acceptedAnswer": {"@type": "Answer", "text": "Only if you have audited what your distribution startup files do. My Perfect ZSH disables global RC duplication for interactive shells because a duplicate compinit added roughly 70 ms in its audit environment."}}
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home"><span class="brand-mark" aria-hidden="true">&gt;_</span><span>my-perfect-zsh</span></a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="guides.html">Guides</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html">Benchmark</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a><span aria-hidden="true">/</span><a href="guides.html">Guides</a><span aria-hidden="true">/</span><span>Make Zsh faster</span></nav>
+        <p class="kicker">Performance guide</p>
+        <h1>How to make Zsh startup faster</h1>
+        <p class="lede">Optimize in order: measure, remove duplicate work, cut startup network and daemons, cache trusted tool init, lazy-load optional tools, then verify the tails — not just the median.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 26, 2026</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>1. Measure before changing anything</h2>
+          <p>Time real login-interactive shells with isolated HOME/XDG directories so local state does not drift between runs, and record both cold and warm samples. Use a quiet machine; a loaded host measures contention, not startup.</p>
+          <pre class="command-code"><code># For My Perfect ZSH checkouts:
+./scripts/benchmark.sh 30
+./scripts/benchmark.sh 30 --ignore-load  # only when a caveated result is acceptable</code></pre>
+          <p>Look at warm p50, warm p95, and max. A fast median with a bad tail usually means one eager initializer, a network-capable tool, or a cache rebuild is occasionally on the path. Cold startup is dominated by completion cache construction.</p>
+
+          <h2>2. Remove duplicate startup work</h2>
+          <p>Your startup path is more than <code>~/.zshrc</code>: <code>~/.zshenv</code>, <code>~/.zprofile</code>, distribution files under <code>/etc/zsh</code>, and framework modules all run. In My Perfect ZSH's audit environment, distribution-wide startup files ran a second <code>compinit</code> and added roughly 70 ms for interactive shells.</p>
+          <p>My Perfect ZSH sets <code>GLOBAL_RCS</code> off for interactive shells in <code>.zshenv</code> while keeping user RC files and history persistence intact. If you try this yourself, audit what your distribution rc files provide first; do not disable them blindly.</p>
+
+          <h2>3. Cut startup network calls and background daemons</h2>
+          <ul>
+            <li>Disable prompt/plugin auto-updaters during startup. Do not fetch updates or themes inside the startup path.</li>
+            <li>Prefer local VCS status (<code>vcs_info</code>) over a gitstatus daemon or runtime download. My Perfect ZSH disables Powerlevel10k's gitstatus daemon and auto-installer.</li>
+            <li>Seed any syntax-highlighting theme locally so its network fallback cannot run.</li>
+            <li>Keep completion's security audit enabled; do not trade security for a few milliseconds with <code>ZSH_DISABLE_COMPFIX</code>.</li>
+          </ul>
+
+          <h2>4. Cache trusted tool init keyed to binary metadata</h2>
+          <p>Tools like Atuin render shell-init scripts by running a binary. Doing that on every shell spawns subprocesses. Cache the generated output under a private mode-700 directory keyed by the resolved binary path, size, mtime, ctime, inode, Zsh version, and arguments. Check a header key before sourcing and regenerate when the binary changes.</p>
+          <p>Never evaluate downloaded shell code at startup. Cache only output from locally installed, trusted binaries, and verify the cache directory is owned by you, not a symlink, and mode <code>700</code>.</p>
+
+          <h2>5. Lazy-load optional tools and completion</h2>
+          <p>Optional tools such as <code>thefuck</code>, Bun completion, and clipboard backends should not run until first use. In My Perfect ZSH, Bun completion uses a deferred stub, clipboard backend detection is deferred and cached in memory, and lazy tools stay retryable if first initialization fails.</p>
+          <p>If you want an even smaller critical path, My Perfect ZSH offers an explicit <code>MPZ_FAST_STARTUP=1</code> tradeoff that defers completion, Atuin/autosuggestions, syntax highlighting, and worktrunk integration. Full mode remains the default.</p>
+
+          <h2>6. Re-measure and compare honestly</h2>
+          <p>Run the same benchmark again and keep the raw numbers. Our <a href="zsh-benchmark.html">reproducible benchmark</a> publishes numbers for bare Zsh, default Oh My Zsh, Prezto, Zim, and My Perfect ZSH — including the fact that minimal frameworks can be faster than a feature-complete configuration. The <a href="fast-zsh-startup.html">startup deep dive</a> explains the design tradeoffs in detail.</p>
+
+          <h2>FAQ</h2>
+          <div class="faq-list">
+            <article class="faq-item">
+              <h3>What is a good Zsh startup time?</h3>
+              <p>A common target for an interactive shell with completion, prompt, history, and syntax highlighting is under 60 ms warm p50. Measure p50 and p95 on a quiet machine; cold startup includes completion cache construction.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Why is my Zsh slow when my .zshrc looks short?</h3>
+              <p>Plugins, themes, distribution-wide startup files, command substitution, completion initialization, and network-capable initializers all contribute even if your own file is short.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Should I disable GLOBAL_RCS?</h3>
+              <p>Only after auditing what your distribution startup files do. My Perfect ZSH disables global RC duplication for interactive shells because a duplicate <code>compinit</code> added roughly 70 ms in its audit environment.</p>
+            </article>
+          </div>
+          <p>Want the finished setup? <a href="index.html#install">Install My Perfect ZSH</a>, or read the <a href="zsh-smart-tab.html">smart two-stage Tab guide</a> and <a href="oh-my-zsh-alternative.html">comparison with Oh My Zsh</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Benchmark your own terminal.</h2>
+        <p>Run the harness, compare the tails, and if My Perfect ZSH fits your workflow, star the repo.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="zsh-benchmark.html">See benchmark</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="guides.html">All guides</a>
+          <a href="install-zsh-ubuntu.html">Ubuntu install</a>
+          <a href="install-zsh-arch.html">Arch install</a>
+          <a href="zsh-smart-tab.html">Smart Tab</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/benchmarks/startup-comparison.zsh">Benchmark script</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

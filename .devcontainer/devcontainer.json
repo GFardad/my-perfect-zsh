@@ -1,0 +1,16 @@
+{
+  "name": "My Perfect ZSH",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "remoteUser": "vscode",
+  "postCreateCommand": "./scripts/install --allow-version-drift --no-link && ./scripts/installer --yes --no-system-deps --no-vendor --migration replace",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "zsh"
+      }
+    }
+  }
+}

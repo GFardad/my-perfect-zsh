@@ -5,11 +5,19 @@
   <link href="https://gfardad.github.io/my-perfect-zsh/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://gfardad.github.io/my-perfect-zsh/" rel="alternate" type="text/html"/>
   <id>https://gfardad.github.io/my-perfect-zsh/</id>
-  <updated>2026-12-25T23:10:00Z</updated>
+  <updated>2026-12-26T00:00:00Z</updated>
   <author>
     <name>GFardad</name>
     <uri>https://github.com/GFardad</uri>
   </author>
+  <entry>
+    <title>Guides: install on Ubuntu or Arch, speed up Zsh, understand Smart Tab</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/guides.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/guides.html</id>
+    <published>2026-12-26T00:00:00Z</published>
+    <updated>2026-12-26T00:00:00Z</updated>
+    <summary>Step-by-step guides for Ubuntu and Arch installation, making Zsh startup faster, and smart two-stage Tab completion.</summary>
+  </entry>
   <entry>
     <title>Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim</title>
     <link href="https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html" rel="alternate" type="text/html"/>

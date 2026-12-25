@@ -12,6 +12,11 @@ Source: https://github.com/GFardad/my-perfect-zsh
 - [Designing a Zsh setup that starts in 50 ms](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html): engineering deep dive on startup budgets, ordered modules, cached tool init, local vcs_info, privacy boundaries, and smart Tab.
 - [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html): reproducible warm/cold startup comparison vs bare Zsh, Oh My Zsh defaults, Prezto defaults, and Zim, with raw JSON.
 - [Zsh framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html): Oh My Zsh vs Prezto vs Zim vs zsh4humans vs My Perfect ZSH.
+- [Guides hub](https://gfardad.github.io/my-perfect-zsh/guides.html): install, speed, and Smart Tab guides.
+- [Install on Ubuntu](https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html): PPA and source steps, verification, rollback, FAQ.
+- [Install on Arch Linux](https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html): AUR and source steps, verification, rollback, FAQ.
+- [Make Zsh startup faster](https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html): measure, remove duplicate work, avoid startup network/daemons, cache trusted init, lazy-load tools.
+- [Smart two-stage Tab](https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html): how history fill then completion works with guards and fallbacks.
 
 ## Installation
 

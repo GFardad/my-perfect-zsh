@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart two-stage Tab for Zsh: history fill, then completion</title>
+  <meta name="description" content="How My Perfect ZSH's smart two-stage Tab works: first press fills the newest matching history entry, second press restores your prefix and opens completion, with file guards and fallbacks.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Smart two-stage Tab for Zsh">
+  <meta property="og:description" content="History fill first, prefix restoration and completion second, with file guards and native fallbacks.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Article",
+          "headline": "Smart two-stage Tab for Zsh: history fill, then completion",
+          "description": "How My Perfect ZSH's smart two-stage Tab works, with guards and fallbacks.",
+          "url": "https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html",
+          "datePublished": "2026-12-26",
+          "dateModified": "2026-12-26",
+          "inLanguage": "en",
+          "author": {"@type": "Person", "name": "GFardad", "url": "https://github.com/GFardad"}
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {"@type": "Question", "name": "What does the first Tab press do?", "acceptedAnswer": {"@type": "Answer", "text": "When the text before the cursor matches history, Tab fills the newest matching history entry and moves the cursor to the end. If there is no match, completion runs normally."}},
+            {"@type": "Question", "name": "What does the second Tab press do?", "acceptedAnswer": {"@type": "Answer", "text": "The second press restores your original typed buffer and cursor position, then invokes completion. Any edit between presses starts a fresh first press."}},
+            {"@type": "Question", "name": "Is there a guard for large file sets?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. MPZ_TAB_FILE_LIMIT defaults to 200; completion asks before dumping more than that many candidates, and the same limit seeds LISTMAX and list-prompt for native completion."}},
+            {"@type": "Question", "name": "What happens without fzf-tab?", "acceptedAnswer": {"@type": "Answer", "text": "The smart Tab keeps its history stage and falls back to native Zsh completion."}}
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home"><span class="brand-mark" aria-hidden="true">&gt;_</span><span>my-perfect-zsh</span></a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="guides.html">Guides</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html">Benchmark</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a><span aria-hidden="true">/</span><a href="guides.html">Guides</a><span aria-hidden="true">/</span><span>Smart Tab</span></nav>
+        <p class="kicker">Tab guide</p>
+        <h1>Smart two-stage Tab for Zsh</h1>
+        <p class="lede">One Tab key, two jobs: fill the newest matching history entry first; press Tab again and your original prefix returns with completion open from the same cursor position.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 26, 2026</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>How it works</h2>
+          <p>Type a prefix such as <code>git ch</code> and press Tab:</p>
+          <pre class="command-code"><code>~/projects/demo ❯ git ch
+Tab 1 · history  →  git checkout main</code></pre>
+          <p>The first press finds the newest history entry that starts with the text before the cursor, fills it, and places the cursor at the end. Press Tab again without editing:</p>
+          <pre class="command-code"><code>Tab 2 · completion  →  git ch
+checkout · cherry-pick · cherry · ...</code></pre>
+          <p>The second press restores your original buffer and cursor, then invokes completion. Any edit between presses starts a fresh first press. If the text before the cursor does not match history, completion runs normally.</p>
+          <p>You can try the behavior in the <a href="index.html#demo">interactive Smart Tab sandbox</a> on the home page.</p>
+
+          <h2>Why history first, completion second?</h2>
+          <ul>
+            <li><strong>History first saves keystrokes</strong> when you are repeating a recent command prefix; the newest matching entry is usually what you meant.</li>
+            <li><strong>Completion second is non-destructive.</strong> Completing a short prefix like <code>git ch</code> directly can expand to the wrong token or replace what you typed. The second stage brings your exact prefix back before invoking completion.</li>
+            <li><strong>Any edit resets the state</strong>, so the widget responds to what is actually on your line instead of stale history state.</li>
+            <li><strong>One owner for Tab.</strong> The final keymap in <code>modules/keys.zsh</code> decides which widget Tab invokes; other modules cannot silently steal it.</li>
+          </ul>
+
+          <h2>Guards and fallbacks</h2>
+          <ul>
+            <li><code>MPZ_TAB_FILE_LIMIT</code> defaults to <code>200</code>. When a completion word matches more files than the limit, completion asks before listing candidates.</li>
+            <li>The same limit seeds <code>LISTMAX</code> and <code>list-prompt</code> for native completion so the guard does not disappear when fzf-tab is absent.</li>
+            <li>Without fzf-tab, smart Tab keeps the history stage and falls back to native Zsh completion.</li>
+            <li>During lazy fzf-tab initialization in fast mode, Tab is temporarily exposed as native completion so fzf-tab cannot capture and recurse into the smart widget.</li>
+          </ul>
+
+          <h2>Where it is implemented</h2>
+          <p>The widget lives in <code>modules/keys.zsh</code>. For the surrounding startup and key-ownership design, read the <a href="fast-zsh-startup.html">startup deep dive</a>. To get the full configuration, <a href="index.html#install">install My Perfect ZSH</a>.</p>
+
+          <h2>Smart Tab FAQ</h2>
+          <div class="faq-list">
+            <article class="faq-item">
+              <h3>What does the first Tab press do?</h3>
+              <p>When the text before the cursor matches history, Tab fills the newest matching entry and moves the cursor to the end. With no match, completion runs normally.</p>
+            </article>
+            <article class="faq-item">
+              <h3>What does the second Tab press do?</h3>
+              <p>It restores your original buffer and cursor, then invokes completion. Any edit between presses starts a fresh first press.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Is there a guard for large file sets?</h3>
+              <p>Yes. <code>MPZ_TAB_FILE_LIMIT</code> defaults to <code>200</code>; completion asks before dumping more candidates, and native completion gets the same limit.</p>
+            </article>
+            <article class="faq-item">
+              <h3>What happens without fzf-tab?</h3>
+              <p>The smart Tab keeps its history stage and falls back to native Zsh completion.</p>
+            </article>
+          </div>
+          <p>Next: <a href="make-zsh-faster.html">make Zsh startup faster</a>, <a href="install-zsh-ubuntu.html">install on Ubuntu</a>, or see the <a href="zsh-benchmark.html">startup benchmark</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Try it in your terminal.</h2>
+        <p>Clone, run the installer, and keep your old config backed up. If it clicks for you, star the repository.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="index.html#demo">Try the demo</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="guides.html">All guides</a>
+          <a href="install-zsh-ubuntu.html">Ubuntu install</a>
+          <a href="install-zsh-arch.html">Arch install</a>
+          <a href="make-zsh-faster.html">Make Zsh faster</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

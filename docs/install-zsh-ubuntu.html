@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install a fast, private Zsh setup on Ubuntu — My Perfect ZSH</title>
+  <meta name="description" content="Step-by-step Ubuntu guide: install My Perfect ZSH from the PPA or source, migrate an existing .zshrc safely, verify with mpz status, and roll back changes.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Install a fast, private Zsh setup on Ubuntu">
+  <meta property="og:description" content="PPA and source install steps, migration choices, verification, and rollback for My Perfect ZSH on Ubuntu.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "HowTo",
+          "name": "Install My Perfect ZSH on Ubuntu",
+          "description": "Install My Perfect ZSH from the Ubuntu PPA and run the bootstrap installer with safe backups.",
+          "totalTime": "PT2M",
+          "tool": [{"@type": "HowToTool", "name": "Ubuntu Linux with Zsh 5.8+"}],
+          "step": [
+            {"@type": "HowToStep", "name": "Add the PPA and install the package", "text": "Run sudo add-apt-repository ppa:gfardad/my-perfect-zsh, sudo apt update, and sudo apt install my-perfect-zsh."},
+            {"@type": "HowToStep", "name": "Run the bootstrap launcher", "text": "Run my-perfect-zsh. It clones the matching tagged release into your XDG data directory and starts the installer, which backs up existing startup files and asks how to migrate."},
+            {"@type": "HowToStep", "name": "Reload your shell", "text": "Run exec zsh, then verify with mpz status and mpz check."},
+            {"@type": "HowToStep", "name": "Capture a restore point", "text": "Run mpz snapshot --label before-change so later changes can be rolled back with mpz restore latest."}
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {"@type": "Question", "name": "Does the Ubuntu package overwrite my existing .zshrc?", "acceptedAnswer": {"@type": "Answer", "text": "No. The installer asks how to handle existing startup files and backs up anything it replaces. Use --migration keep to install without touching them, and --dry-run to preview."}},
+            {"@type": "Question", "name": "What is the difference between the PPA package and cloning the repo?", "acceptedAnswer": {"@type": "Answer", "text": "The PPA installs a bootstrap launcher that clones the matching tagged release into $XDG_DATA_HOME/my-perfect-zsh and runs its installer. Cloning the repo gives you the checkout directly."}},
+            {"@type": "Question", "name": "How do I undo an installation?", "acceptedAnswer": {"@type": "Answer", "text": "Use mpz snapshot and mpz restore to roll back configuration changes, and mpz uninstall to restore the startup files the repository replaced."}}
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home"><span class="brand-mark" aria-hidden="true">&gt;_</span><span>my-perfect-zsh</span></a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="guides.html">Guides</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html">Benchmark</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a><span aria-hidden="true">/</span><a href="guides.html">Guides</a><span aria-hidden="true">/</span><span>Ubuntu</span></nav>
+        <p class="kicker">Ubuntu guide</p>
+        <h1>Install a fast, private Zsh setup on Ubuntu</h1>
+        <p class="lede">Use the Ubuntu PPA for a managed bootstrap installer, or clone the repository directly. Both paths back up existing startup files and give you a rollback route.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 2026</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>Option A — Ubuntu PPA (recommended on Ubuntu)</h2>
+          <p>The PPA is built for Ubuntu <code>noble</code> (24.04). The package installs the <code>my-perfect-zsh</code> bootstrap launcher, which clones the matching tagged release into <code>${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh</code> and runs its installer.</p>
+          <pre class="command-code"><code>sudo add-apt-repository ppa:gfardad/my-perfect-zsh
+sudo apt update
+sudo apt install my-perfect-zsh
+my-perfect-zsh
+exec zsh</code></pre>
+          <p>Install recommended optional tools first if you want the complete history and navigation experience; missing tools disable their integrations cleanly instead of breaking startup:</p>
+          <pre class="command-code"><code>sudo apt install atuin zoxide fzf</code></pre>
+          <p>Preview the installer without changing anything, or install while leaving existing startup files untouched:</p>
+          <pre class="command-code"><code>my-perfect-zsh --dry-run --yes
+my-perfect-zsh --migration keep</code></pre>
+
+          <h2>Option B — clone and install</h2>
+          <p>Use this if you want the checkout under your own path or do not use the PPA:</p>
+          <pre class="command-code"><code>git clone https://github.com/GFardad/my-perfect-zsh.git
+cd my-perfect-zsh
+./scripts/installer
+exec zsh</code></pre>
+          <p>The installer detects the distribution and terminal, installs pinned dependencies, applies Atuin's privacy-safe defaults, and asks how to treat an existing configuration:</p>
+          <ul>
+            <li><code>replace</code> — back up <code>~/.zshrc</code> and <code>~/.zshenv</code>, then relink them to this repository.</li>
+            <li><code>replace-plus-keys</code> — also migrate ZLE <code>bindkey</code> lines into <code>local.d/10-migrated.zsh</code>.</li>
+            <li><code>replace-plus-all</code> — also migrate aliases, exports, and options.</li>
+            <li><code>keep</code> — install everything except startup files; your configuration stays untouched.</li>
+          </ul>
+
+          <h2>Verify the installation</h2>
+          <pre class="command-code"><code>mpz status
+mpz check
+~/.local/share/my-perfect-zsh/scripts/benchmark.sh 30</code></pre>
+          <p>Startup makes zero network calls and evaluates no downloaded shell code. Run the benchmark on a quiet machine to see your own cold and warm numbers. Compare them with the <a href="zsh-benchmark.html">published benchmark</a> and read the <a href="fast-zsh-startup.html">startup deep dive</a> for the design behind them.</p>
+
+          <h2>Rollback</h2>
+          <p>Every restore point previews changes and snapshots the state it replaces, so rollback is itself reversible:</p>
+          <pre class="command-code"><code>mpz snapshot --label before-change
+mpz restore show latest
+mpz restore latest
+mpz uninstall</code></pre>
+          <p><code>mpz restore</code> restores configuration captured by a snapshot. <code>mpz uninstall</code> restores the startup files the repository replaced and removes the <code>~/.local/bin/mpz</code> link; restore points are left in place.</p>
+
+          <h2>Ubuntu FAQ</h2>
+          <div class="faq-list">
+            <article class="faq-item">
+              <h3>Does the package overwrite my existing .zshrc?</h3>
+              <p>No. The installer asks how to handle existing startup files and backs up anything it replaces. Use <code>--migration keep</code> to leave them untouched and <code>--dry-run</code> to preview.</p>
+            </article>
+            <article class="faq-item">
+              <h3>PPA package or clone the repo?</h3>
+              <p>The PPA installs a bootstrap launcher that clones the matching tagged release into <code>$XDG_DATA_HOME/my-perfect-zsh</code> and runs its installer. Cloning puts the checkout wherever you choose.</p>
+            </article>
+            <article class="faq-item">
+              <h3>How do I undo an installation?</h3>
+              <p>Use <code>mpz snapshot</code> / <code>mpz restore</code> for configuration changes and <code>mpz uninstall</code> to restore startup files replaced by the repository.</p>
+            </article>
+          </div>
+          <p>Signed tarball and <code>.deb</code> releases are also available on <a href="https://github.com/GFardad/my-perfect-zsh/releases">GitHub Releases</a>. Read the <a href="install-zsh-arch.html">Arch Linux guide</a>, <a href="make-zsh-faster.html">make Zsh faster</a>, or <a href="zsh-smart-tab.html">smart two-stage Tab</a> next.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Try it in 60 seconds.</h2>
+        <p>Install from the PPA or source, keep your old config backed up, and if it saves setup time, star the repository.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="zsh-benchmark.html">See benchmark</a>
+          <a class="btn" href="fast-zsh-startup.html">Read deep dive</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="guides.html">All guides</a>
+          <a href="install-zsh-arch.html">Arch install</a>
+          <a href="make-zsh-faster.html">Make Zsh faster</a>
+          <a href="zsh-smart-tab.html">Smart Tab</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh#readme">README</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

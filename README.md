@@ -39,6 +39,14 @@ initialization, and it keeps machine-specific policy outside the published core.
 - Exact source commits in `deps.lock`; optional binaries are version-checked.
 - Machine-local configuration under `~/.config/my-perfect-zsh/`.
 
+## Guides
+
+- [Install on Ubuntu](https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html)
+- [Install on Arch Linux](https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html)
+- [Make Zsh startup faster](https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html)
+- [Smart two-stage Tab](https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html)
+- [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html) · [Framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html) · [Startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html)
+
 ## Quick start
 
 ```sh
@@ -47,6 +55,20 @@ cd my-perfect-zsh
 ./scripts/installer
 exec zsh
 ```
+
+### Try it in a container or Codespaces
+
+```sh
+podman run --rm -it ghcr.io/gfardad/my-perfect-zsh
+# or: docker run --rm -it ghcr.io/gfardad/my-perfect-zsh
+```
+
+[Open in GitHub Codespaces](https://codespaces.new/GFardad/my-perfect-zsh)
+
+The container image runs Debian 13 with Zsh, Git, Atuin, zoxide, and fzf, plus a
+demo user whose startup files link to the pinned configuration. It is a
+disposable sandbox; for daily use install locally. The Codespaces devcontainer
+runs the installer when the workspace is created.
 
 One entry point. It detects the distribution and the terminal, installs the
 system packages it can (prompting before `sudo`), installs the pinned
@@ -497,6 +519,14 @@ original live configuration.
 
 `scripts/uninstall` also removes the `~/.local/bin/mpz` link, because the
 command belongs to this repository. Restore points are left in place.
+
+## Badge
+
+Using My Perfect ZSH in your dotfiles or terminal setup? Add the badge:
+
+```md
+[![Built with My Perfect ZSH](https://gfardad.github.io/my-perfect-zsh/assets/badge.svg)](https://gfardad.github.io/my-perfect-zsh/)
+```
 
 ## License
 

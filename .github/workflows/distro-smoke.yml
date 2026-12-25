@@ -1,0 +1,56 @@
+name: Distro smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distro-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    name: Installer dry-run (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 13
+            image: debian:trixie-slim
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+          - name: Fedora
+            image: fedora:latest
+          - name: Arch Linux
+            image: archlinux:base
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dry-run installer and check Zsh syntax in ${{ matrix.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "${{ matrix.image }}" sh -c '
+            set -eu
+            if command -v apt-get >/dev/null 2>&1; then
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh git curl ca-certificates >/dev/null
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y -q zsh git curl ca-certificates >/dev/null
+            elif command -v pacman >/dev/null 2>&1; then
+              pacman -Sy --noconfirm --needed zsh git curl >/dev/null
+            else
+              echo "unsupported package manager" >&2
+              exit 1
+            fi
+            ./scripts/installer --dry-run --yes --no-system-deps --no-vendor --migration keep
+            ./scripts/check-syntax.sh
+          '
