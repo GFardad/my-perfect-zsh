@@ -2,7 +2,6 @@ name: Container image
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -26,6 +25,30 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Compute image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/gfardad/my-perfect-zsh
+          tags="$repo:$GITHUB_SHA"
+          version=$GITHUB_SHA
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tags+=$'\n'"$repo:$GITHUB_REF_NAME"
+            tags+=$'\n'"$repo:latest"
+            if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              version=${BASH_REMATCH[1]}
+            fi
+          elif [[ "$GITHUB_REF_NAME" == main ]]; then
+            tags+=$'\n'"$repo:edge"
+          fi
+          {
+            echo 'tags<<EOF'
+            printf '%s\n' "$tags"
+            echo 'EOF'
+            echo "version=$version"
+            echo "revision=$GITHUB_SHA"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -40,10 +63,10 @@ jobs:
           context: .
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
-          tags: |
-            ghcr.io/gfardad/my-perfect-zsh:latest
-            ghcr.io/gfardad/my-perfect-zsh:${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+          tags: ${{ steps.tags.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/GFardad/my-perfect-zsh
             org.opencontainers.image.description=Fast, private, reversible Linux-first Zsh configuration demo
             org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.tags.outputs.revision }}

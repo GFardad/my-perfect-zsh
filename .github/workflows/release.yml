@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+      actions: write
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       bump: ${{ steps.version.outputs.bump }}
@@ -176,6 +177,24 @@ jobs:
           else
             gh release create "$TAG" dist/* --verify-tag --generate-notes
           fi
+
+      - name: Trigger the container image build
+        if: github.event_name != 'push' || github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh workflow run container.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"; then
+              exit 0
+            fi
+            if (( attempt == 3 )); then
+              printf '::error::failed to dispatch container.yml for %s\n' "$TAG" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
 
   aur:
     name: Publish to the AUR
