@@ -1,7 +1,18 @@
 # My Perfect ZSH
 
-![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg)
-![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg)
+**A fast, private, reversible Zsh configuration with pinned modules, a smart two-stage Tab, and zero network calls at startup.**
+
+[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
+
+[![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml)
+[![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml)
+[![GitHub release](https://img.shields.io/github/v/release/GFardad/my-perfect-zsh?style=flat-square&color=34d399)](https://github.com/GFardad/my-perfect-zsh/releases)
+[![GitHub stars](https://img.shields.io/github/stars/GFardad/my-perfect-zsh?style=flat-square&color=38bdf8)](https://github.com/GFardad/my-perfect-zsh/stargazers)
+[![License: MIT](https://img.shields.io/badge/license-MIT-34d399?style=flat-square)](LICENSE)
+[![Platform: Linux](https://img.shields.io/badge/platform-Linux-34d399?style=flat-square)](https://github.com/GFardad/my-perfect-zsh#requirements)
+[![Zsh 5.8+](https://img.shields.io/badge/zsh-5.8%2B-38bdf8?style=flat-square)](https://github.com/GFardad/my-perfect-zsh#requirements)
+
+[![My Perfect ZSH terminal preview](docs/assets/readme-hero.png)](https://gfardad.github.io/my-perfect-zsh/)
 
 A fast, coherent, publishable Zsh configuration built from pinned modules rather
 than a plugin framework.

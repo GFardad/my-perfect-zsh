@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gfardad.github.io/my-perfect-zsh/sitemap.xml

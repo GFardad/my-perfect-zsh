@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Perfect ZSH — a fast, private, reversible Zsh setup</title>
+  <meta name="description" content="A fast, private, reversible Zsh configuration with pinned modules, one owner for every key, 50 ms startup, and zero network calls at startup.">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="My Perfect ZSH">
+  <meta property="og:description" content="A fast, private, reversible Zsh configuration. Pinned modules, smart Tab, 50 ms startup, zero network at startup.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="My Perfect ZSH">
+  <meta name="twitter:description" content="A fast, private, reversible Zsh configuration with pinned modules and smart Tab.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#keys">Keys</a>
+        <a href="#performance">Performance</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
+          Star on GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div>
+          <p class="kicker">Linux · Zsh 5.8+ · MIT licensed</p>
+          <h1>A Zsh setup you can <span class="grad">actually trust.</span></h1>
+          <p class="lede">Pinned modules. One owner for every reserved key. Smart Tab that learns your history. Privacy-safe defaults and reversible restores. No Oh My Zsh runtime, no startup network calls.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#install">Install in 60 seconds</a>
+            <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.2-6-2.7M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.7 4.7 0 0 0-1.3-3.3 4.3 4.3 0 0 0-.1-3.3s-1.1-.4-3.6 1.3a12.4 12.4 0 0 0-6.4 0C6.6 2.5 5.5 2.9 5.5 2.9a4.3 4.3 0 0 0-.1 3.3A4.7 4.7 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.5.5-.5 1-.5 1.5V21"/></svg>
+              View source
+            </a>
+          </div>
+          <p class="hero-note">One installer. Full rollback. Your existing config backed up, never overwritten.</p>
+        </div>
+
+        <div>
+          <div class="terminal" aria-label="Interactive terminal preview">
+            <div class="terminal-bar">
+              <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="terminal-title">~/projects/my-perfect-zsh — zsh</div>
+              <span class="terminal-badge">50 ms p50</span>
+            </div>
+            <div class="terminal-tabs" role="tablist" aria-label="Terminal examples">
+              <button type="button" role="tab" id="tab-smart" aria-controls="panel-smart" aria-selected="true" tabindex="0">Smart Tab</button>
+              <button type="button" role="tab" id="tab-status" aria-controls="panel-status" aria-selected="false" tabindex="-1">mpz status</button>
+              <button type="button" role="tab" id="tab-restore" aria-controls="panel-restore" aria-selected="false" tabindex="-1">Restore</button>
+            </div>
+            <div class="terminal-body">
+              <pre class="terminal-panel" id="panel-smart" role="tabpanel" aria-labelledby="tab-smart"><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git ch<span class="cursor"></span>
+
+<span class="dim">Tab 1 · history</span>
+<span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git checkout main
+
+<span class="dim">Tab 2 · completion</span>
+<span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git ch
+<span class="dim">            checkout · cherry-pick · cherry · ...</span>
+
+<span class="ok">✓ typed prefix restored · cursor preserved · completion opens</span></code></pre>
+              <pre class="terminal-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz status
+
+<span class="dim">repository</span>   main · pinned release
+<span class="dim">vendor</span>       pinned · exact commits
+<span class="dim">tools</span>        atuin 18.24.8 · zoxide 0.10.0 · fzf 0.75.0
+<span class="dim">startup</span>      <span class="ok">50 ms warm p50</span> · 0 network calls
+<span class="dim">restore</span>      snapshots ready · local overrides preserved</code></pre>
+              <pre class="terminal-panel" id="panel-restore" role="tabpanel" aria-labelledby="tab-restore" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz snapshot --label before-upgrade
+<span class="ok">✓</span> snapshot created · .zshrc · .zshenv · history · Atuin config
+
+<span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz restore latest
+<span class="dim">pre-restore snapshot</span> created automatically
+<span class="dim">dry run</span>  ~ .zshrc   ~ .p10k.zsh   ! local changes guarded
+<span class="ok">✓ every restore is itself reversible</span></code></pre>
+            </div>
+          </div>
+          <div class="hero-foot" aria-label="Runtime properties">
+            <span>zero startup network</span>
+            <span>pinned dependencies</span>
+            <span>reversible snapshots</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="Key numbers">
+      <div class="container metrics-grid">
+        <div class="metric"><strong>50 ms</strong><span>warm startup p50</span></div>
+        <div class="metric"><strong>0</strong><span>network calls at startup</span></div>
+        <div class="metric"><strong>100%</strong><span>pinned module commits</span></div>
+        <div class="metric"><strong>MIT</strong><span>open source, Linux-first</span></div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Not another plugin bundle.</h2>
+          <p>Most Zsh setups are a pile of plugins fighting over keys, startup time, and your history. My Perfect ZSH gives each concern one module, pins every dependency, and makes every change reversible.</p>
+        </div>
+        <div class="bento">
+          <article class="bento-card">
+            <h3>
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h13"/><path d="M17 10l3 2-3 2"/></svg></span>
+              One owner per key
+            </h3>
+            <p>The final keymap is the single enforcement point. Completion, prompt, history, and tab behavior are explicit modules — not accidental last-loaded wins.</p>
+            <div class="module-flow" aria-label="Module pipeline">
+              <span>options</span><span>history</span><span>completion</span><span>history-ui</span><span>prompt</span><span>keys</span><span>syntax</span><span>word-motion</span>
+            </div>
+          </article>
+
+          <article class="bento-card">
+            <h3>
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="3"/></svg></span>
+              Built for startup
+            </h3>
+            <p>No animation, no eager network fetch, no background gitstatus daemon. Cached tool init and lazy wrappers keep the critical path tiny.</p>
+          </article>
+
+          <article class="bento-card">
+            <h3>
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+              Private by default
+            </h3>
+            <p>Atuin sync and update checks are off, leading-whitespace commands stay out of Zsh and Atuin history, and completion's security audit remains enabled.</p>
+            <div class="mini-code">history_filter = "^\\s+"
+auto_sync = false
+update_check = false
+secrets_filter = true</div>
+          </article>
+
+          <article class="bento-card">
+            <h3>
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4h4"/></svg></span>
+              Reversible every step
+            </h3>
+            <p>Installer backups use collision-proof paths. Restore points capture every config file, preview exact changes, and snapshot the state they replace before writing.</p>
+            <div class="mini-code">mpz snapshot --label before-upgrade
+mpz restore show latest
+mpz restore latest</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="keys">
+      <div class="container keys-grid">
+        <div class="keys-copy">
+          <p class="kicker">One widget, two jobs</p>
+          <h2>Tab that remembers what you were typing.</h2>
+          <p>Type a prefix and press Tab once to pull the newest matching history entry. Press Tab again to restore your prefix, keep your cursor, and open the full completion stack.</p>
+          <div class="tab-steps">
+            <div class="tab-step">
+              <span class="step-num">1</span>
+              <div><strong>Tab — history fill</strong><span><kbd>git ch</kbd> becomes <kbd>git checkout main</kbd> from history.</span></div>
+            </div>
+            <div class="tab-step">
+              <span class="step-num">2</span>
+              <div><strong>Tab — completion</strong><span>Your original buffer returns and completion opens from the same cursor position.</span></div>
+            </div>
+          </div>
+          <p class="hero-note">Large file sets ask before dumping hundreds of candidates. Limit is configurable with <kbd>MPZ_TAB_FILE_LIMIT</kbd> (default 200).</p>
+        </div>
+
+        <div class="key-table-wrap">
+          <table class="key-table">
+            <thead>
+              <tr><th scope="col">Key</th><th scope="col">Owner</th><th scope="col">Behavior</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><kbd>Ctrl-R</kbd></td><td>Atuin</td><td>Fuzzy history; quiet fzf fallback when Atuin is absent</td></tr>
+              <tr><td><kbd>Tab</kbd></td><td>Smart Tab</td><td>History fill → fzf-tab completion</td></tr>
+              <tr><td><kbd>Ctrl-T</kbd></td><td>fzf</td><td>File picker</td></tr>
+              <tr><td><kbd>Alt-C</kbd></td><td>fzf</td><td>Directory jump</td></tr>
+              <tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Native Zsh</td><td>Adjacent history, cursor at end of line</td></tr>
+              <tr><td><kbd>?</kbd></td><td>Native Zsh</td><td>Literal insertion; no Atuin AI binding</td></tr>
+              <tr><td><kbd>/</kbd></td><td>Vi command</td><td>Native vi history search</td></tr>
+              <tr><td><kbd>z</kbd> / <kbd>zi</kbd></td><td>zoxide</td><td>Directory navigation</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="performance">
+      <div class="container">
+        <div class="section-head">
+          <h2>Fast enough to forget it started.</h2>
+          <p>Measured on an isolated login-interactive Zsh with real dependencies and a 30-sample benchmark. No startup animation. No network access. No hidden child processes.</p>
+        </div>
+        <div class="perf-grid">
+          <div class="perf-highlight">
+            <div class="big">50<small>ms warm p50</small></div>
+            <p>Under the 60 ms warm budget, with cold start, p95, and maximum all within budget. A separate <code>MPZ_FAST_STARTUP=1</code> mode defers completion and heavy integrations even further.</p>
+          </div>
+          <div class="bars" aria-label="Startup benchmark results compared with budgets">
+            <div class="bar-row">
+              <div class="bar-meta"><span>cold start</span><span>249 ms / 300 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 83%"></div></div>
+              <small>Completion cache built from scratch</small>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span>warm p50</span><span>50 ms / 60 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 83%"></div></div>
+              <small>Median of 30 samples</small>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span>warm p95</span><span>54 ms / 80 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 68%"></div></div>
+              <small>Tail latency</small>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span>warm max</span><span>57 ms / 80 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 71%"></div></div>
+              <small>Across 30 samples</small>
+            </div>
+            <p class="perf-note">Measured at load 5.71 on a 14-core Linux host. The benchmark refuses loaded machines so numbers describe startup, not contention.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="container install-grid">
+        <div class="install-copy">
+          <p class="kicker">One entry point</p>
+          <h2>Install it. Shape it. Undo it.</h2>
+          <p>The installer detects your distro and terminal, installs pinned dependencies, applies privacy-safe Atuin settings, and asks how to treat an existing config before touching startup files.</p>
+          <ul class="install-points">
+            <li>Reversible backups for <code>.zshrc</code> and <code>.zshenv</code></li>
+            <li>Wizard-managed local overrides under <code>~/.config/my-perfect-zsh/</code></li>
+            <li>Restore points that preview exact changes first</li>
+            <li>Works on Linux with Zsh 5.8 or newer</li>
+          </ul>
+        </div>
+
+        <div class="command-list">
+          <div class="command-card featured">
+            <div class="command-head">
+              <h3>Clone + installer</h3>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre class="command-code"><code>git clone https://github.com/GFardad/my-perfect-zsh.git
+cd my-perfect-zsh
+./scripts/installer
+exec zsh</code></pre>
+          </div>
+          <div class="package-row">
+            <div class="command-card">
+              <div class="command-head">
+                <h3>AUR</h3>
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+              </div>
+              <pre class="command-code"><code>yay -S my-perfect-zsh</code></pre>
+            </div>
+            <div class="command-card">
+              <div class="command-head">
+                <h3>Ubuntu PPA</h3>
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+              </div>
+              <pre class="command-code"><code>sudo add-apt-repository ppa:gfardad/my-perfect-zsh
+sudo apt install my-perfect-zsh</code></pre>
+            </div>
+          </div>
+          <p class="perf-note">Signed tar.gz and <code>.deb</code> releases are also available on GitHub Releases.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="why">
+      <div class="container">
+        <div class="section-head">
+          <h2>Your shell shouldn’t phone home to start.</h2>
+          <p>The core evaluates no downloaded shell code at startup, disables Powerlevel10k’s gitstatus daemon and auto-installer, and keeps machine-specific policy outside the published repository.</p>
+        </div>
+        <div class="bento">
+          <article class="bento-card">
+            <h3><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></span>Explicit trust boundaries</h3>
+            <p>Vendored checkouts are pinned in <code>deps.lock</code>. Startup evaluates only trusted output from locally installed binaries, with cached tool-init output keyed to binary metadata.</p>
+          </article>
+          <article class="bento-card">
+            <h3><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/><path d="M13 4l-2 16"/></svg></span>Developer ergonomics</h3>
+            <p>Hundreds of automated assertions cover ZLE key dispatch, PTY privacy, installer rollbacks, wizard validation, packaging, startup silence, and performance. Every release is signed, versioned, and mirrored.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Give your terminal a clean slate.</h2>
+        <p>If My Perfect ZSH saves you from a bloated shell setup, star the repository and help other developers find it.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
+            Star on GitHub
+          </a>
+          <a class="btn" href="#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Read the design</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh#readme">README</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+          <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+          <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">Ubuntu PPA</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/issues">Issues</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH</span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>
