@@ -1,6 +1,6 @@
 # Maintainer: GFardad <GFardad@users.noreply.github.com>
 pkgname=my-perfect-zsh
-pkgver=0.1.19
+pkgver=0.1.20
 pkgrel=1
 pkgdesc='Bootstrap installer for the My Perfect ZSH configuration'
 arch=('any')
@@ -8,7 +8,7 @@ url='https://github.com/GFardad/my-perfect-zsh'
 license=('MIT')
 depends=('bash' 'git' 'zsh')
 source=("my-perfect-zsh" "LICENSE")
-sha256sums=('aa18b7ac52c686dd29396932aa22934101dd0072d84a66d4f849d5acfc928402' '2b7169f1b8f4b6755ac94cc2c8379fb00501e6ed320c2433e43d0f1cf340901d')
+sha256sums=('edf1aafae99a8aa1f5b7edd8c2a22361685071afac25d90bdc8b24fc1d9df1c7' '2b7169f1b8f4b6755ac94cc2c8379fb00501e6ed320c2433e43d0f1cf340901d')
 
 package() {
   install -Dm755 "$srcdir/my-perfect-zsh" "$pkgdir/usr/bin/my-perfect-zsh"
