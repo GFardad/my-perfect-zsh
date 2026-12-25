@@ -532,3 +532,17 @@ Using My Perfect ZSH in your dotfiles or terminal setup? Add the badge:
 
 MIT. Vendored dependencies are installed separately and retain their own
 licenses.
+
+
+## WSL2
+
+My Perfect ZSH works inside a WSL2 distribution such as Ubuntu or Debian, in the same way as on a regular Linux system. Clone and install it from inside the distribution, so that the files live on the Linux filesystem rather than on a mounted Windows drive:
+
+```sh
+sudo apt install zsh git curl
+# then follow the quick start above
+```
+
+For the smoothest startup, keep the repository and your home directory under the WSL2 filesystem (for example `~/my-perfect-zsh`) instead of under `/mnt/c`, where file access is slower and Unix file permissions and line endings can cause surprises. Windows Terminal is a good host for the distribution, and it passes the key bindings through to Zsh.
+
+If Windows programs are slow to start from the shell, or if startup feels sluggish, check whether the WSL2 `PATH` includes a large number of Windows directories. Trimming that list, or keeping the shell work inside the Linux filesystem, usually helps.
