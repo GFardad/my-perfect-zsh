@@ -219,7 +219,7 @@ done
 rm -f -- "$shim/dput"
 # Keep the builder's runtime tools available in the synthetic PATH so the
 # missing-dput gate is what fails, even when a host's binaries are symlinks.
-for tool in awk sha256sum dirname basename date mktemp \
+for tool in awk sha256sum dirname basename date mktemp head cut \
   dpkg-source dpkg-genchanges dpkg-parsechangelog dpkg-gencontrol dpkg-deb tar gzip xz \
   perl bash env gpg grep sed install chmod mv cat rm mkdir cp; do
   tool_path=$(command -v "$tool") || continue
