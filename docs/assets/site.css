@@ -966,6 +966,33 @@ kbd {
   gap: 12px;
 }
 
+.share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin-top: 22px;
+  font-size: 12.5px;
+}
+
+.share-row span {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.share-row a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.share-row a:hover {
+  color: var(--accent-soft);
+}
+
 .docs-strip {
   padding: 34px 0;
   border-top: 1px solid var(--border);

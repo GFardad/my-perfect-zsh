@@ -2,7 +2,7 @@
 
 **A fast, private, reversible Zsh configuration with pinned modules, a smart two-stage Tab, and zero network calls at startup.**
 
-[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
+[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
 
 [![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml)
 [![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml)
