@@ -59,8 +59,7 @@ assert_mode() {
 }
 
 if ! command -v dpkg-source >/dev/null 2>&1 ||
-  ! command -v dpkg-genchanges >/dev/null 2>&1 ||
-  [[ "$(dpkg-genchanges --help 2>&1)" != *'--build=source'* ]]; then
+  ! command -v dpkg-genchanges >/dev/null 2>&1; then
   pass 'Debian source package skipped (dpkg-source, dpkg-genchanges, or -S support is unavailable)'
   print -r -- "debian-source: ${PASSED} passed, ${FAILED} failed"
   exit 0

@@ -49,11 +49,6 @@ esac
 command -v dpkg-source >/dev/null 2>&1 || die 'dpkg-source is not installed'
 command -v dpkg-genchanges >/dev/null 2>&1 ||
   die 'dpkg-genchanges is not installed'
-genchanges_help=$(dpkg-genchanges --help 2>&1) ||
-  die 'cannot query dpkg-genchanges options'
-if [[ "$genchanges_help" != *'--build=source'* ]]; then
-  die 'dpkg-genchanges does not support source-only builds (-S)'
-fi
 
 version=$("$ROOT/packaging/version" get) || die 'cannot read the version'
 [[ -n "$version" ]] || die 'the version is empty'
