@@ -82,4 +82,112 @@
       }
     });
   });
+
+  // Interactive Smart Tab sandbox
+  const smartDemo = document.querySelector("[data-smart-demo]");
+  if (smartDemo) {
+    const input = smartDemo.querySelector("#smart-demo-input");
+    const output = smartDemo.querySelector("#smart-demo-output");
+    const stepButton = smartDemo.querySelector("[data-smart-demo-step]");
+    const resetButton = smartDemo.querySelector("[data-smart-demo-reset]");
+    const fillButtons = smartDemo.querySelectorAll("[data-smart-demo-fill]");
+    const historyEntries = [
+      "git checkout main",
+      "git checkout -b feature/smart-tab",
+      "git status",
+      "mpz snapshot --label before-upgrade",
+      "mpz restore latest",
+      "mpz status"
+    ];
+    const completionFixtures = {
+      "git ch": "checkout · cherry-pick · cherry",
+      "mpz s": "status · snapshot"
+    };
+    let stage = "idle";
+    let originalValue = "";
+    let originalCursor = 0;
+    const escapeText = (value) =>
+      value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+    const idleMessage = "Type a prefix, then activate Simulate Tab twice.";
+    const currentCursor = () =>
+      document.activeElement === input && typeof input.selectionStart === "number"
+        ? input.selectionStart
+        : input.value.length;
+
+    function setCaret(position) {
+      const pos = Math.max(0, Math.min(position, input.value.length));
+      input.setSelectionRange(pos, pos);
+    }
+
+    function resetDemo(message = idleMessage) {
+      stage = "idle";
+      originalValue = "";
+      originalCursor = 0;
+      output.innerHTML = `<span class="dim">${escapeText(message)}</span>`;
+    }
+
+    function runStep() {
+      if (stage === "filled") {
+        input.value = originalValue;
+        setCaret(originalCursor);
+        stage = "completion";
+        const key = originalValue.slice(0, originalCursor).trim().toLowerCase();
+        const candidates = completionFixtures[key] || "no demo completions for this prefix";
+        output.innerHTML =
+          `<span class="dim">Tab 2 · completion</span>\n` +
+          `<span class="completion-line">${escapeText(candidates)}</span>\n` +
+          `<span class="ok-line">✓ prefix restored · cursor preserved · completion opens</span>`;
+        return;
+      }
+      if (stage === "completion") {
+        resetDemo("Completion closed. Edit the prefix or press Reset to try again.");
+        return;
+      }
+      const cursor = currentCursor();
+      const prefix = input.value.slice(0, cursor);
+      if (!prefix.trim()) {
+        resetDemo("Type a prefix first — try git ch or mpz s.");
+        return;
+      }
+      const match = historyEntries.find((entry) => entry.startsWith(prefix));
+      if (!match) {
+        resetDemo(`No history entry starts with "${prefix}" — try git ch or mpz s.`);
+        return;
+      }
+      originalValue = input.value;
+      originalCursor = cursor;
+      input.value = match;
+      setCaret(match.length);
+      stage = "filled";
+      output.innerHTML =
+        `<span class="dim">Tab 1 · history</span>\n` +
+        `<span class="completion-line">${escapeText(match)}</span>\n` +
+        `<span class="ok-line">✓ newest matching history entry filled · cursor at end</span>`;
+    }
+
+    input.addEventListener("input", () => {
+      resetDemo("Edited buffer — next Simulate Tab starts fresh from your prefix.");
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runStep();
+      }
+    });
+    stepButton.addEventListener("click", runStep);
+    resetButton.addEventListener("click", () => {
+      input.value = "git ch";
+      setCaret(input.value.length);
+      resetDemo();
+      input.focus();
+    });
+    fillButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        input.value = button.getAttribute("data-smart-demo-fill") || "";
+        setCaret(input.value.length);
+        resetDemo("Prefix loaded — activate Simulate Tab twice.");
+        input.focus();
+      });
+    });
+  }
 })();

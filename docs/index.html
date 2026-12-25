@@ -53,6 +53,7 @@
         <a href="#performance">Performance</a>
         <a href="#install">Install</a>
         <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
         <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
         <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
@@ -227,12 +228,30 @@ mpz restore latest</div>
       </div>
     </section>
 
-    <section class="demo-section" id="demo" aria-label="Smart Tab and restore demo">
+    <section class="demo-section" id="demo" aria-labelledby="demo-title">
       <div class="container narrow">
-        <figure class="demo-figure">
-          <img src="assets/demo.gif" alt="Animated terminal demo: typing git ch, Tab fills git checkout main, Tab restores git ch and opens completion, then mpz snapshot and mpz restore latest show reversible restore points." width="960" height="500" loading="lazy">
-          <figcaption>Smart two-stage Tab and reversible restore points in action.</figcaption>
-        </figure>
+        <h2 class="sr-only" id="demo-title">Interactive Smart Tab demo</h2>
+        <div class="smart-demo" data-smart-demo>
+          <div class="smart-demo-bar">
+            <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span class="smart-demo-title">~/projects/demo — smart Tab sandbox</span>
+            <span class="terminal-badge">interactive</span>
+          </div>
+          <div class="smart-demo-body">
+            <label class="sr-only" for="smart-demo-input">Demo shell input</label>
+            <div class="smart-demo-line">
+              <span class="prompt-path">~/projects/demo</span>
+              <span class="arrow">❯</span>
+              <input id="smart-demo-input" class="smart-demo-input" type="text" value="git ch" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="smart-demo-help">
+            </div>
+            <div class="smart-demo-output" id="smart-demo-output" aria-live="polite"><span class="dim">Type a prefix, then activate Simulate Tab twice.</span></div>
+          </div>
+          <div class="smart-demo-actions">
+            <button type="button" class="btn btn-primary btn-small" data-smart-demo-step>Simulate Tab</button>
+            <button type="button" class="btn btn-small" data-smart-demo-reset>Reset</button>
+            <span class="smart-demo-help" id="smart-demo-help">Try <button type="button" class="inline-example" data-smart-demo-fill="git ch">git ch</button> or <button type="button" class="inline-example" data-smart-demo-fill="mpz s">mpz s</button>. Press Enter or Simulate Tab twice — keyboard Tab stays free for navigation.</span>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -370,6 +389,7 @@ sudo apt install my-perfect-zsh</code></pre>
           <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
           <a href="#demo">Demo</a>
           <a href="oh-my-zsh-alternative.html">Compare with Oh My Zsh</a>
+          <a href="fast-zsh-startup.html">Fast-startup deep dive</a>
           <a href="https://github.com/GFardad/my-perfect-zsh#readme">README</a>
           <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
           <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>

@@ -15,6 +15,7 @@ PRIVATE_KEY=${GPG_PRIVATE_KEY:-}
 PACKAGE='my-perfect-zsh'
 MAINTAINER='Fardad Hamvar <fardad.hamvar.dev@gmail.com>'
 UPSTREAM='https://github.com/GFardad/my-perfect-zsh'
+PROJECT_URL='https://gfardad.github.io/my-perfect-zsh/'
 PPA_DISTRIBUTION=${PPA_DISTRIBUTION:-noble}
 
 die() {
@@ -82,12 +83,13 @@ Maintainer: $MAINTAINER
 Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.6.2
 Rules-Requires-Root: no
-Homepage: $UPSTREAM
+Homepage: $PROJECT_URL
 
 Package: $PACKAGE
 Architecture: all
 Depends: bash, git, zsh
-Description: bootstrap installer for the My Perfect ZSH configuration
+Suggests: atuin, zoxide, fzf
+Description: fast, private, reversible Zsh configuration installer
  Runs the tagged release installer after cloning it into the user's XDG data
  directory. The configuration itself stays user-owned and self-updating.
 EOF

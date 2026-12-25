@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Designing a Zsh setup that starts in 50 ms — My Perfect ZSH deep dive</title>
+  <meta name="description" content="How My Perfect ZSH keeps Zsh startup under a 60 ms warm budget: ordered modules, cached tool init, no startup network, local vcs_info, and a smart two-stage Tab.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Designing a Zsh setup that starts in 50 ms">
+  <meta property="og:description" content="Ordered modules, cached tool init, zero network calls at startup, and a smart two-stage Tab: an engineering deep dive into My Perfect ZSH.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Designing a Zsh setup that starts in 50 ms">
+  <meta name="twitter:description" content="An engineering deep dive into My Perfect ZSH startup budgets, caching, privacy boundaries, and smart two-stage Tab.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Article",
+          "headline": "Designing a Zsh setup that starts in 50 ms",
+          "description": "How My Perfect ZSH keeps Zsh startup under a 60 ms warm budget with ordered modules, cached tool init, zero startup network calls, local vcs_info, and a smart two-stage Tab.",
+          "url": "https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html",
+          "datePublished": "2026-12-25",
+          "dateModified": "2026-12-25",
+          "inLanguage": "en",
+          "author": {
+            "@type": "Person",
+            "name": "GFardad",
+            "url": "https://github.com/GFardad"
+          },
+          "publisher": {
+            "@type": "Organization",
+            "name": "My Perfect ZSH",
+            "url": "https://gfardad.github.io/my-perfect-zsh/"
+          },
+          "about": {
+            "@type": "SoftwareSourceCode",
+            "name": "My Perfect ZSH",
+            "codeRepository": "https://github.com/GFardad/my-perfect-zsh"
+          }
+        },
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://gfardad.github.io/my-perfect-zsh/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Fast Zsh startup",
+              "item": "https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html"
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html" aria-current="page">Deep dive</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
+          Star on GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a>
+          <span aria-hidden="true">/</span>
+          <span>Fast Zsh startup</span>
+        </nav>
+        <p class="kicker">Engineering deep dive</p>
+        <h1>Designing a Zsh setup that starts in 50 ms</h1>
+        <p class="lede">Startup speed is not a benchmark trophy here — it is a design constraint. Every module, cache, and fallback in My Perfect ZSH exists to keep the critical path short, quiet, and predictable.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 25, 2026 · 7 min read</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>Startup has a budget, not a vibe</h2>
+          <p>The benchmark in <code>tests/perf.zsh</code> creates isolated HOME and XDG directories, clears only the completion cache for the cold sample, then starts real login-interactive Zsh shells while timing them with <code>EPOCHREALTIME</code>. It fails against explicit budgets:</p>
+
+          <p class="table-hint" aria-hidden="true">Scroll sideways to see all columns →</p>
+          <div class="compare-table-wrap" tabindex="0" role="region" aria-label="Startup budgets">
+            <table class="compare-table budget-table">
+              <thead>
+                <tr><th scope="col">Measurement</th><th scope="col">Budget</th><th scope="col">Why it matters</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Cold startup</th><td>300 ms</td><td>First shell on a fresh cache; completion must initialize without a network round trip.</td></tr>
+                <tr><th scope="row">Warm p50</th><td>60 ms</td><td>The median interactive experience people feel every day.</td></tr>
+                <tr><th scope="row">Warm p95</th><td>80 ms</td><td>Tail latency where one eager initializer would show up.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>The project's published 30-sample run on an idle machine measured <strong>50 ms warm p50</strong>, with 224 ms cold, 59 ms p95, and 63 ms max. A measurement only counts as evidence on a quiet machine: the benchmark reads <code>/proc/loadavg</code>, refuses to report when one-minute load exceeds twice the CPU count, warns above the core count, and always prints the load that produced the numbers. Each sample is bounded by <code>MPZ_PERF_TIMEOUT</code> (default 10 seconds), so a wedged startup fails instead of hanging CI.</p>
+
+          <h2>Make the critical path boring</h2>
+          <p>The fastest way to keep startup short is to avoid doing work that does not belong on the critical path. My Perfect ZSH applies that rule at every layer:</p>
+
+          <h3>Skip duplicate distribution startup work</h3>
+          <p>The user <code>.zshenv</code> sets <code>GLOBAL_RCS</code> off for interactive shells. In the audit environment, distribution-wide startup files duplicated <code>compinit</code> and added roughly 70 ms. User RC files remain enabled, normal Zsh startup order and history persistence stay intact, and non-interactive shells are unaffected.</p>
+
+          <h3>One ordered module list</h3>
+          <p>The entry point is an explicit call list: <code>bootstrap → options → local → history → completion → navigation → history UI → prompt → lazy tools → keys → syntax → word motion</code>. There is no framework resolving plugin order at runtime. Ordering constraints are documented once — for example, <code>compinit</code> runs before <code>fzf-tab</code> and deferred Bun completion, Atuin initializes in the parent shell before autosuggestions, and the reserved keymap in <code>keys.zsh</code> is final for the widgets it owns.</p>
+
+          <h3>Cache trusted tool init by binary metadata</h3>
+          <p>Atuin and worktrunk render shell-init scripts by running locally installed binaries. On every startup that would mean subprocesses. Instead, <code>_mpz_cached_init</code> stores the rendered output under a private mode-700 directory in <code>$XDG_CACHE_HOME/my-perfect-zsh/</code>, keyed by the resolved binary path, size, mtime, ctime, inode, Zsh version, and arguments. The cache header is checked before sourcing; a changed binary or mismatched header regenerates it. If the cache directory is missing, symlinked, or writable by another user, nothing is trusted or written.</p>
+
+          <h3>Keep completion audited and homegrown</h3>
+          <p>Completion runs one real <code>compinit</code>. <code>ZSH_DISABLE_COMPFIX</code> is not used, <code>compaudit</code> remains available, and the completion cache lives at <code>$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION</code>. fzf-tab and Bun completion load at the right point rather than being initialized ad hoc by plugins.</p>
+
+          <h3>No daemon, no download, no eager optional tool</h3>
+          <p>Powerlevel10k's gitstatus daemon and auto-installer are disabled; VCS status uses Zsh's local <code>vcs_info</code> fallback. Fast Syntax Highlighting's optional theme is seeded from the pinned checkout so its built-in network fallback is unreachable. Clipboard backend detection is deferred until first use and cached in memory. Bun and <code>thefuck</code> load lazily on first request and remain retryable if initialization fails.</p>
+
+          <h2>Smart two-stage Tab without startup cost</h2>
+          <p>The <code>Tab</code> widget is implemented in <code>modules/keys.zsh</code>. When the text before the cursor matches history, the first press fills the newest matching entry and places the cursor at the end. The second press restores the original buffer and cursor, then invokes completion. Any edit between presses starts a fresh first press.</p>
+          <p>Two details keep it safe in practice. First, large file sets ask before dumping candidates: <code>MPZ_TAB_FILE_LIMIT</code> defaults to <code>200</code>, and the same limit seeds <code>LISTMAX</code> and <code>list-prompt</code> for native completion. Second, fallbacks are explicit: without fzf-tab, the smart Tab keeps its history stage and falls back to native Zsh completion; during lazy fzf-tab initialization, Tab is temporarily exposed as native completion so the widget cannot capture and recurse into itself.</p>
+
+          <h2>Privacy is a startup boundary too</h2>
+          <p>Startup evaluates no downloaded shell code and makes zero network calls. A startup shim suite proves fetch, fastfetch, Bun, Python, fzf, thefuck, curl, and wget are not executed while starting the shell. Only locally installed trusted binaries produce init output, and only their validated, private cached output is evaluated.</p>
+          <p>The same discipline applies to history. Atuin's automatic sync and update checks are off, secret filtering is enabled, and leading-whitespace commands are excluded from both Zsh and Atuin history. Because Atuin's preexec hook receives the command after Zsh strips leading whitespace, an accept-line wrapper records the raw privacy state and wraps Atuin's preexec hook to skip flagged commands.</p>
+
+          <h2>When you want an even smaller path</h2>
+          <p><code>MPZ_FAST_STARTUP=1</code> trades eager Atuin/autosuggestion initialization, syntax highlighting, and worktrunk shell integration for a smaller startup path. Completion defers until the first completion Tab, and <code>Ctrl-R</code> falls back to the fzf history widget. The full feature set remains the default; fast mode is an explicit tradeoff, not a hidden downgrade.</p>
+
+          <h2>Verify it on your machine</h2>
+          <p>Numbers depend on hardware, storage, and load. Run the same benchmark locally:</p>
+          <pre class="command-code"><code>./scripts/benchmark.sh 30</code></pre>
+          <p>The full design rationale, failure-mode table, migration rules, and configuration wizard contract are in <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">docs/DESIGN.md</a>. If you want the comparison with Oh My Zsh, read <a href="oh-my-zsh-alternative.html">the comparison and FAQ</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Measure it yourself.</h2>
+        <p>Clone the repo, run the installer or benchmark, and decide from your own terminal. Stars help other developers find it.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="oh-my-zsh-alternative.html">Compare with Oh My Zsh</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="index.html">Home</a>
+          <a href="oh-my-zsh-alternative.html">Compare with Oh My Zsh</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh#readme">README</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>

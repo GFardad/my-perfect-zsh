@@ -77,10 +77,11 @@ Version: ${version}-1
 Architecture: all
 Maintainer: Fardad Hamvar <fardad.hamvar.dev@gmail.com>
 Depends: bash, git, zsh
+Suggests: atuin, zoxide, fzf
 Section: shells
 Priority: optional
-Homepage: https://github.com/GFardad/my-perfect-zsh
-Description: bootstrap installer for the My Perfect ZSH configuration
+Homepage: https://gfardad.github.io/my-perfect-zsh/
+Description: fast, private, reversible Zsh configuration installer
  Runs the tagged release installer after cloning it into the user's XDG data
  directory. The configuration itself stays user-owned and self-updating.
 EOF

@@ -2,7 +2,7 @@
 
 **A fast, private, reversible Zsh configuration with pinned modules, a smart two-stage Tab, and zero network calls at startup.**
 
-[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
+[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Fast-startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
 
 [![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml)
 [![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml)
@@ -446,7 +446,14 @@ keep working.
 yay -S my-perfect-zsh                # AUR
 sudo add-apt-repository ppa:gfardad/my-perfect-zsh
 sudo apt install my-perfect-zsh      # Ubuntu PPA
+nix run github:GFardad/my-perfect-zsh # Nix flake (pass installer options after --)
 ```
+
+The Nix flake packages the same bootstrap launcher with Bash, coreutils, Git,
+and Zsh on its runtime PATH. On systems without a supported package manager,
+such as NixOS, install optional tools such as Atuin, zoxide, and fzf through
+your system configuration; the installer reports when it cannot manage system
+packages itself.
 
 Maintainer packaging commands:
 
@@ -455,6 +462,7 @@ packaging/debian/build              # build dist/my-perfect-zsh_<version>-1_all.
 packaging/debian/ppa                # build/upload the Ubuntu source package (PPA_DISTRIBUTION, default noble)
 packaging/aur-prepare               # refresh packaging/aur from the launcher
 (cd packaging/aur && makepkg -f)    # build the Arch package
+nix build .#default                 # build the Nix package
 ```
 
 ## Development
