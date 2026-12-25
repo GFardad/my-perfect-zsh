@@ -258,6 +258,15 @@ exit 1
 EOF
 chmod +x "$FAST_BIN/fzf"
 
+# fzf-tab probes typed-ahead input with `dd iflag=nonblock < /dev/tty`.
+# Some coreutils builds block in a pty with no pending input, so this isolated
+# PATH provides a quiet shim that exits without reading the terminal.
+for _fast_dd in gdd dd; do
+  printf '%s\n' '#!/bin/sh' 'exit 1' > "$FAST_BIN/$_fast_dd"
+  chmod +x "$FAST_BIN/$_fast_dd"
+done
+unset _fast_dd
+
 cat > "$FAST_HARNESS" <<'EOF'
 _mpz_fast_tab_probe() {
   local _mpz_binding=$(bindkey '^I')
@@ -275,7 +284,7 @@ source "$MPZ_TEST_HARNESS"
 print -r -- "READY_${:-BOOT}"
 EOF
 
-zpty mpz_fast_tab_test env \
+zpty -b mpz_fast_tab_test env \
   HOME="$FAST_HOME" \
   ZDOTDIR="$FAST_ZDOT" \
   XDG_CONFIG_HOME="$FAST_CONFIG" \
@@ -291,8 +300,21 @@ zpty mpz_fast_tab_test env \
 
 typeset -g FAST_OUTPUT=''
 fast_read() {
-  zpty -r mpz_fast_tab_test ZPTY_OUT "$1"
-  FAST_OUTPUT+="$ZPTY_OUT"
+  local pattern="$1" chunk='' needle=''
+  needle=${pattern#\*}
+  needle=${needle%\*}
+  local -i deadline=$((SECONDS + 15))
+  while (( SECONDS < deadline )); do
+    chunk=''
+    zpty -r mpz_fast_tab_test chunk || true
+    FAST_OUTPUT+="$chunk"
+    [[ "$FAST_OUTPUT" == *"$needle"* ]] && return 0
+    [[ -n "$chunk" ]] || sleep 0.02
+  done
+  fail "fast startup pty wait timed out for $needle"
+  zpty -d mpz_fast_tab_test 2>/dev/null || true
+  print -r -- "smart-tab: ${PASSED} passed, ${FAILED} failed"
+  exit 1
 }
 
 zpty -w mpz_fast_tab_test "source '$FAST_BOOT'"
