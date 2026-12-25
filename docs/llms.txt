@@ -30,6 +30,8 @@ exec zsh
 - Arch Linux AUR: `yay -S my-perfect-zsh`
 - Ubuntu PPA: `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt install my-perfect-zsh`
 - Nix: `nix run github:GFardad/my-perfect-zsh`
+- Container quick try: `podman run --rm -it ghcr.io/gfardad/my-perfect-zsh` (or `docker run --rm -it ghcr.io/gfardad/my-perfect-zsh`)
+- GitHub Codespaces: https://codespaces.new/GFardad/my-perfect-zsh
 - Signed tarball and `.deb` assets on GitHub Releases.
 
 ## Key facts
