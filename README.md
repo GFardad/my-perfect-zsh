@@ -416,15 +416,26 @@ and skips.
 
 ## Distribution packages
 
-Release tags publish a Debian package on the GitHub release and keep an
-Arch-ready PKGBUILD in `packaging/aur`. Both packages install a bootstrap
-command rather than the configuration itself: `my-perfect-zsh` clones the
-matching tagged release into `${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh`
-and runs its installer. The checkout stays user-owned, so `mpz update`, restore
-points, and the installer keep working.
+Release tags publish a Debian package on the GitHub release, publish the Ubuntu
+source package to `ppa:gfardad/my-perfect-zsh` (`noble` by default), publish the
+AUR package `my-perfect-zsh`, and mirror the repository when configured. All
+packages install a bootstrap command rather than the configuration itself:
+`my-perfect-zsh` clones the matching tagged release into
+`${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh` and runs its installer. The
+checkout stays user-owned, so `mpz update`, restore points, and the installer
+keep working.
+
+```sh
+yay -S my-perfect-zsh                # AUR
+sudo add-apt-repository ppa:gfardad/my-perfect-zsh
+sudo apt install my-perfect-zsh      # Ubuntu PPA
+```
+
+Maintainer packaging commands:
 
 ```sh
 packaging/debian/build              # build dist/my-perfect-zsh_<version>-1_all.deb
+packaging/debian/ppa                # build/upload the Ubuntu source package (PPA_DISTRIBUTION, default noble)
 packaging/aur-prepare               # refresh packaging/aur from the launcher
 (cd packaging/aur && makepkg -f)    # build the Arch package
 ```

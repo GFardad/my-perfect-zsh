@@ -115,6 +115,36 @@ else
   sed -n '1,20p' "$tmp/extract.log" >&2
 fi
 
+# Build the actual binary package when the host has debhelper; this catches
+# Launchpad-only install/rules failures (for example, a bad .install path).
+if command -v dpkg-buildpackage >/dev/null 2>&1 &&
+  command -v dh >/dev/null 2>&1 &&
+  command -v fakeroot >/dev/null 2>&1; then
+  if (cd -- "$extract" && dpkg-buildpackage -us -uc -b -d \
+    >"$tmp/binary.log" 2>&1); then
+    pass 'PPA source package builds a binary package'
+  else
+    fail 'PPA source package builds a binary package'
+    sed -n '1,40p' "$tmp/binary.log" >&2
+  fi
+  built_deb=$(find "$tmp" -maxdepth 1 \
+    -name "my-perfect-zsh_${version}*_all.deb" -print -quit)
+  if [[ -n "$built_deb" ]]; then
+    pass 'binary package is produced'
+    contents=$(dpkg-deb -c "$built_deb")
+    assert_contains "$contents" 'usr/bin/my-perfect-zsh' \
+      'binary package installs the launcher'
+    assert_contains "$contents" 'usr/share/doc/my-perfect-zsh/copyright' \
+      'binary package installs the copyright file'
+    assert_contains "$contents" 'usr/share/doc/my-perfect-zsh/LICENSE' \
+      'binary package installs the license file'
+  else
+    fail 'binary package is produced'
+  fi
+else
+  pass 'binary package build skipped (dpkg-buildpackage, debhelper, or fakeroot is unavailable)'
+fi
+
 # Signed path: the .dsc and .changes are clearsigned and the .changes checksum
 # covers the signed .dsc (dput/Launchpad would reject a stale checksum).
 if command -v gpg >/dev/null 2>&1; then

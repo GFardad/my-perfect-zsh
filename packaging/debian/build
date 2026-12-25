@@ -75,7 +75,7 @@ cat >"$work/DEBIAN/control" <<EOF
 Package: my-perfect-zsh
 Version: ${version}-1
 Architecture: all
-Maintainer: GFardad <GFardad@users.noreply.github.com>
+Maintainer: Fardad Hamvar <fardad.hamvar.dev@gmail.com>
 Depends: bash, git, zsh
 Section: shells
 Priority: optional
