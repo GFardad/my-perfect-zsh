@@ -1,0 +1,49 @@
+# My Perfect ZSH
+
+> Fast, private, reversible Linux-first Zsh configuration with pinned modules, smart two-stage Tab, privacy-safe history defaults, zero network calls at startup, and reversible restore points. MIT licensed, by GFardad.
+
+Canonical site: https://gfardad.github.io/my-perfect-zsh/
+Source: https://github.com/GFardad/my-perfect-zsh
+
+## Pages
+
+- [Home](https://gfardad.github.io/my-perfect-zsh/): features, key ownership, performance summary, install commands, interactive Smart Tab demo.
+- [Oh My Zsh comparison and FAQ](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html): honest feature comparison and 8-question FAQ.
+- [Designing a Zsh setup that starts in 50 ms](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html): engineering deep dive on startup budgets, ordered modules, cached tool init, local vcs_info, privacy boundaries, and smart Tab.
+- [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html): reproducible warm/cold startup comparison vs bare Zsh, Oh My Zsh defaults, Prezto defaults, and Zim, with raw JSON.
+- [Zsh framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html): Oh My Zsh vs Prezto vs Zim vs zsh4humans vs My Perfect ZSH.
+
+## Installation
+
+```sh
+git clone https://github.com/GFardad/my-perfect-zsh.git
+cd my-perfect-zsh
+./scripts/installer
+exec zsh
+```
+
+- Arch Linux AUR: `yay -S my-perfect-zsh`
+- Ubuntu PPA: `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt install my-perfect-zsh`
+- Nix: `nix run github:GFardad/my-perfect-zsh`
+- Signed tarball and `.deb` assets on GitHub Releases.
+
+## Key facts
+
+- Linux, Zsh 5.8+, Git; MIT license; author GFardad.
+- Reserved keys have one explicit owner enforced by `modules/keys.zsh`.
+- Smart two-stage Tab: fills newest matching history entry, then restores prefix and cursor and opens completion.
+- Startup measures 50 ms warm p50 on the quiet reference benchmark (budget 60 ms), with zero network calls and zero downloaded shell-code evaluation.
+- Atuin auto-sync and update checks are off; leading-whitespace commands are excluded from Zsh and Atuin history; `compaudit` remains enabled.
+- `mpz snapshot` / `mpz restore` provide dry-run previews and reversible rollback; every restore snapshots the state it replaces.
+- Dependency commits are pinned in `deps.lock`; releases are signed; AUR, Ubuntu PPA, and Nix flake packaging are available.
+- Benchmark caveat: on a shared 14-core host at load 18-20, full-feature warm p50 measured 74 ms; defaults for Zim (27 ms), Oh My Zsh (30 ms), and Prezto (44 ms) were faster in that run. Run `benchmarks/startup-comparison.zsh` on your own hardware.
+
+## Project files
+
+- [README](https://github.com/GFardad/my-perfect-zsh#readme)
+- [Design document](https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md)
+- [Releases](https://github.com/GFardad/my-perfect-zsh/releases)
+- [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions)
+- [Contributing](https://github.com/GFardad/my-perfect-zsh/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/GFardad/my-perfect-zsh/blob/main/SECURITY.md)
+- [Benchmark harness](https://github.com/GFardad/my-perfect-zsh/blob/main/benchmarks/startup-comparison.zsh)

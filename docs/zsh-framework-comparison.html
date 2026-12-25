@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zsh framework comparison — Oh My Zsh vs Prezto vs Zim vs zsh4humans vs My Perfect ZSH</title>
+  <meta name="description" content="Compare Zsh setups by model, key ownership, startup profile, privacy defaults, rollback, packaging, and platform support: Oh My Zsh, Prezto, Zim, zsh4humans, bare Zsh, and My Perfect ZSH.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Zsh framework comparison">
+  <meta property="og:description" content="Oh My Zsh, Prezto, Zim, zsh4humans, bare Zsh, and My Perfect ZSH compared by architecture, keys, privacy, rollback, and startup.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Zsh framework comparison">
+  <meta name="twitter:description" content="Oh My Zsh, Prezto, Zim, zsh4humans, bare Zsh, and My Perfect ZSH compared.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Article",
+          "headline": "Zsh framework comparison: Oh My Zsh vs Prezto vs Zim vs zsh4humans vs My Perfect ZSH",
+          "description": "Compare Zsh setups by model, key ownership, startup profile, privacy defaults, rollback, packaging, and platform support.",
+          "url": "https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html",
+          "datePublished": "2026-12-25",
+          "dateModified": "2026-12-25",
+          "inLanguage": "en",
+          "author": {
+            "@type": "Person",
+            "name": "GFardad",
+            "url": "https://github.com/GFardad"
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Which Zsh framework is fastest?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "In our interleaved benchmark on a shared 14-core host, bare Zsh measured 3 ms warm p50, Zim 27 ms, default Oh My Zsh 30 ms, default Prezto 44 ms, and My Perfect ZSH 74 ms under contention. My Perfect ZSH loads more integrated features. Run benchmarks/startup-comparison.zsh on your own hardware."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I switch from Oh My Zsh, Prezto, or Zim to My Perfect ZSH?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. The installer previews a dry run, backs up replaced startup files, and offers keep, replace, keybind-migration, and full-migration modes. Restore points make the change reversible."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does My Perfect ZSH include a plugin manager?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. My Perfect ZSH is a standalone ordered configuration with exact dependency commits in deps.lock, not a runtime plugin framework. Machine-local settings live in ~/.config/my-perfect-zsh/local.zsh or local.d/."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Which option supports macOS?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Oh My Zsh, Prezto, Zim, and zsh4humans document their own platform support; check their upstream docs. My Perfect ZSH currently supports Linux only and is not tested on macOS."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How is My Perfect ZSH packaged?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Clone and run the installer, use yay -S my-perfect-zsh on Arch, use ppa:gfardad/my-perfect-zsh on Ubuntu, run with Nix flakes, or install signed tarball and .deb release artifacts."
+              }
+            }
+          ]
+        },
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://gfardad.github.io/my-perfect-zsh/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Zsh framework comparison",
+              "item": "https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html"
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html">Benchmark</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
+          Star on GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a>
+          <span aria-hidden="true">/</span>
+          <span>Zsh framework comparison</span>
+        </nav>
+        <p class="kicker">Choose the right fit</p>
+        <h1>Zsh frameworks compared</h1>
+        <p class="lede">Oh My Zsh, Prezto, Zim, zsh4humans, and bare Zsh are all reasonable choices. My Perfect ZSH is for Linux developers who want one explicit key owner, privacy-safe defaults, pinned dependencies, and reversible restore points without a plugin framework.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 25, 2026</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>Comparison table</h2>
+          <p class="table-hint" aria-hidden="true">Scroll sideways to see all columns →</p>
+          <div class="compare-table-wrap" tabindex="0" role="region" aria-label="Zsh framework comparison table">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Setup</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">Keys &amp; startup</th>
+                  <th scope="col">Best for</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Bare Zsh</th>
+                  <td>Your own dotfiles, no framework.</td>
+                  <td>Fastest startup because nothing extra loads; every binding, completion rule, history policy, and update is yours to own.</td>
+                  <td>Minimalists who want full manual control.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Oh My Zsh</th>
+                  <td>Plugin and theme framework with a large community ecosystem.</td>
+                  <td>Default theme and <code>git</code> plugin are lightweight; plugins and themes can add cost and own or override bindings.</td>
+                  <td>Broad plugin/theme choice and macOS/Linux community docs.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Prezto</th>
+                  <td>Modular configuration framework with a curated module set.</td>
+                  <td>Default modules load completion, editor, history, directory, prompt, and utility behavior; module selection defines startup and key behavior.</td>
+                  <td>Structured modular configuration.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Zim</th>
+                  <td>Modular, fast framework with a module manager.</td>
+                  <td>Official installer loads a compact default set; our benchmark measured 27 ms warm p50. Modules and plugins determine keys and features.</td>
+                  <td>Fast modular setup with a small default footprint.</td>
+                </tr>
+                <tr>
+                  <th scope="row">zsh4humans</th>
+                  <td>Turnkey Zsh configuration project.</td>
+                  <td>Bundles a curated interactive setup; see its documentation for current features, platforms, and configuration model. Not benchmarked here.</td>
+                  <td>Turnkey interactive experience with its curated defaults.</td>
+                </tr>
+                <tr>
+                  <th scope="row">My Perfect ZSH</th>
+                  <td>Ordered module list with pinned dependency commits in <code>deps.lock</code>; no Oh My Zsh runtime.</td>
+                  <td>Smart two-stage Tab, final reserved-key map in <code>modules/keys.zsh</code>, privacy-safe history defaults, reversible <code>mpz snapshot</code>/<code>restore</code>. Benchmark shows the feature cost honestly.</td>
+                  <td>Linux developers prioritizing predictable keys, privacy defaults, pinned deps, and rollback.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2>Startup numbers, not slogans</h2>
+          <p>Our separate <a href="zsh-benchmark.html">reproducible benchmark</a> measured bare Zsh, Oh My Zsh defaults, Prezto defaults, Zim, and My Perfect ZSH in isolated HOME/XDG environments with interleaved samples. In that loaded shared-host run, Zim (27 ms), Oh My Zsh defaults (30 ms), and Prezto defaults (44 ms) were faster than My Perfect ZSH (74 ms p50) because My Perfect ZSH eagerly loads more integrated features. Bare Zsh was 3 ms. Run the harness on your machine instead of trusting any single number.</p>
+
+          <h2>When to choose My Perfect ZSH</h2>
+          <ul>
+            <li>You run Linux with Zsh 5.8+ and want completion, prompt, history, and reserved keys owned by explicit modules.</li>
+            <li>You want startup to make no network calls and evaluate no downloaded shell code.</li>
+            <li>You want privacy-safe history defaults without hand-assembling them.</li>
+            <li>You want reversible configuration changes with dry-run previews and rollback points.</li>
+            <li>You prefer pinned commits and signed releases, with AUR, Ubuntu PPA, and Nix packaging.</li>
+          </ul>
+
+          <h2>When to choose something else</h2>
+          <ul>
+            <li>You need macOS or want a plugin/theme marketplace: Oh My Zsh, Prezto, Zim, or zsh4humans may fit better.</li>
+            <li>You want the smallest possible startup footprint and will write your own config: bare Zsh or Zim defaults.</li>
+            <li>You want a turnkey interactive experience with the project's own curated behavior: try zsh4humans.</li>
+          </ul>
+
+          <h2>Frequently asked questions</h2>
+          <div class="faq-list">
+            <article class="faq-item">
+              <h3>Which Zsh framework is fastest?</h3>
+              <p>In our interleaved benchmark, bare Zsh was 3 ms warm p50, Zim 27 ms, default Oh My Zsh 30 ms, default Prezto 44 ms, and My Perfect ZSH 74 ms under contention. My Perfect ZSH loads more features. Run <code>benchmarks/startup-comparison.zsh</code> on your own hardware.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Can I switch from Oh My Zsh, Prezto, or Zim?</h3>
+              <p>Yes. The installer previews a dry run, backs up replaced startup files, and offers keep, replace, keybind-migration, and full-migration modes. Restore points make the change reversible.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Does it include a plugin manager?</h3>
+              <p>No. My Perfect ZSH is a standalone ordered configuration with exact dependency commits in <code>deps.lock</code>, not a runtime plugin framework. Local settings go in <code>~/.config/my-perfect-zsh/local.zsh</code> or <code>local.d/</code>.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Which option supports macOS?</h3>
+              <p>Oh My Zsh, Prezto, Zim, and zsh4humans document their own platform support; check their upstream docs. My Perfect ZSH currently supports Linux only and is not tested on macOS.</p>
+            </article>
+            <article class="faq-item">
+              <h3>How is My Perfect ZSH packaged?</h3>
+              <p>Clone + installer, Arch AUR (<code>yay -S my-perfect-zsh</code>), Ubuntu PPA (<code>ppa:gfardad/my-perfect-zsh</code>), Nix flake (<code>nix run github:GFardad/my-perfect-zsh</code>), or signed tarball and <code>.deb</code> releases.</p>
+            </article>
+          </div>
+          <p>Need more detail? Read <a href="oh-my-zsh-alternative.html">My Perfect ZSH vs Oh My Zsh</a>, <a href="fast-zsh-startup.html">the startup deep dive</a>, or <a href="zsh-benchmark.html">the benchmark results</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Try it, then decide.</h2>
+        <p>Keep your current config if you change your mind. If it fits, star the repo and help other developers find it.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="zsh-benchmark.html">See benchmark</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="index.html">Home</a>
+          <a href="oh-my-zsh-alternative.html">Compare with Oh My Zsh</a>
+          <a href="fast-zsh-startup.html">Fast-startup deep dive</a>
+          <a href="zsh-benchmark.html">Zsh startup benchmark</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>

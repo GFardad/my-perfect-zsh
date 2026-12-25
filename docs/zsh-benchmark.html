@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zsh startup benchmark — My Perfect ZSH vs Oh My Zsh, Prezto, Zim</title>
+  <meta name="description" content="A reproducible warm and cold Zsh startup comparison across bare Zsh, default Oh My Zsh, Prezto, Zim, and My Perfect ZSH using isolated HOME/XDG environments and interleaved samples.">
+  <meta name="author" content="GFardad">
+  <meta name="theme-color" content="#07110f">
+  <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html">
+  <link rel="alternate" type="application/atom+xml" title="My Perfect ZSH updates" href="feed.xml">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim">
+  <meta property="og:description" content="Measured cold and warm startup costs for five Zsh setups with the same Zsh binary and interleaved samples.">
+  <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html">
+  <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim">
+  <meta name="twitter:description" content="Measured cold and warm startup costs for five Zsh setups in isolated environments.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Article",
+          "headline": "Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim",
+          "description": "A reproducible warm and cold Zsh startup comparison across bare Zsh, default Oh My Zsh, Prezto, Zim, and My Perfect ZSH using isolated HOME/XDG environments and interleaved samples.",
+          "url": "https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html",
+          "datePublished": "2026-12-25",
+          "dateModified": "2026-12-25",
+          "inLanguage": "en",
+          "author": {
+            "@type": "Person",
+            "name": "GFardad",
+            "url": "https://github.com/GFardad"
+          },
+          "publisher": {
+            "@type": "Organization",
+            "name": "My Perfect ZSH",
+            "url": "https://gfardad.github.io/my-perfect-zsh/"
+          }
+        },
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://gfardad.github.io/my-perfect-zsh/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Zsh startup benchmark",
+              "item": "https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html"
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>my-perfect-zsh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#keys">Keys</a>
+        <a href="index.html#performance">Performance</a>
+        <a href="index.html#install">Install</a>
+        <a href="oh-my-zsh-alternative.html">Compare</a>
+        <a href="fast-zsh-startup.html">Deep dive</a>
+        <a href="zsh-benchmark.html" aria-current="page">Benchmark</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
+          Star on GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container narrow">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a>
+          <span aria-hidden="true">/</span>
+          <span>Zsh startup benchmark</span>
+        </nav>
+        <p class="kicker">Reproducible benchmark</p>
+        <h1>What does Zsh startup actually cost?</h1>
+        <p class="lede">We measured bare Zsh, default Oh My Zsh, Prezto, Zim, and My Perfect ZSH with the same Zsh binary, isolated HOME/XDG directories, and interleaved samples. Here are the numbers — including where My Perfect ZSH is slower.</p>
+        <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 25, 2026 · 30 samples per setup</p>
+      </div>
+    </section>
+
+    <section class="section article-section">
+      <div class="container">
+        <div class="article-content">
+          <h2>Results</h2>
+          <p>Measured on 2026-12-25 at 19:30 UTC on a shared 14-core Linux host, 30 interleaved samples per setup after 3 warm-up shells. Load average was 20.16 at the start and 18.81 at the end, so these numbers include contention. Time is wall-clock time for a login-interactive <code>zsh -lic exit</code>, in milliseconds.</p>
+
+          <p class="table-hint" aria-hidden="true">Scroll sideways to see all columns →</p>
+          <div class="compare-table-wrap" tabindex="0" role="region" aria-label="Zsh startup benchmark results">
+            <table class="compare-table budget-table">
+              <thead>
+                <tr>
+                  <th scope="col">Setup</th>
+                  <th scope="col">Version</th>
+                  <th scope="col">Cold</th>
+                  <th scope="col">Warm p50</th>
+                  <th scope="col">Warm p95</th>
+                  <th scope="col">Warm max</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Zsh (bare)</th>
+                  <td>zsh 5.9.3</td>
+                  <td>3 ms</td>
+                  <td>3 ms</td>
+                  <td>8 ms</td>
+                  <td>13 ms</td>
+                </tr>
+                <tr>
+                  <th scope="row">Oh My Zsh (default)</th>
+                  <td><code>85eb471</code></td>
+                  <td>289 ms</td>
+                  <td>30 ms</td>
+                  <td>45 ms</td>
+                  <td>47 ms</td>
+                </tr>
+                <tr>
+                  <th scope="row">Prezto (default)</th>
+                  <td><code>a7c6167</code></td>
+                  <td>248 ms</td>
+                  <td>44 ms</td>
+                  <td>62 ms</td>
+                  <td>65 ms</td>
+                </tr>
+                <tr>
+                  <th scope="row">Zim (official install)</th>
+                  <td><code>b678beb</code></td>
+                  <td>281 ms</td>
+                  <td>27 ms</td>
+                  <td>48 ms</td>
+                  <td>61 ms</td>
+                </tr>
+                <tr>
+                  <th scope="row">My Perfect ZSH</th>
+                  <td><code>v0.1.30 @ 86315f1</code></td>
+                  <td>292 ms</td>
+                  <td>74 ms</td>
+                  <td>103 ms</td>
+                  <td>104 ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>Raw results are published as JSON: <a href="assets/benchmark-results.json">benchmark-results.json</a>.</p>
+
+          <h2>How to read this honestly</h2>
+          <ul>
+            <li><strong>Bare Zsh is fastest</strong> at 3 ms because it loads nothing beyond the shell itself. That is the right baseline, not a fair feature comparison.</li>
+            <li><strong>Zim (27 ms), Oh My Zsh defaults (30 ms), and Prezto defaults (44 ms) are faster than My Perfect ZSH in raw warm startup.</strong> Those defaults load much less than My Perfect ZSH: Powerlevel10k instant prompt, fzf-tab completion, Atuin history UI, autosuggestions, fast-syntax-highlighting, and word-motion/clipboard bindings.</li>
+            <li><strong>My Perfect ZSH measured 74 ms warm p50 in this loaded shared-host run</strong>, above its 60 ms budget. On the project's quiet reference benchmark it measures 50 ms warm p50; the benchmark refuses to report when load exceeds twice the core count and warns above the core count. Treat both numbers as load-dependent evidence, not universal constants.</li>
+            <li><strong>Cold startup is about completion-cache construction</strong> for every framework here (248–292 ms), which is why the cold numbers are close.</li>
+            <li>My Perfect ZSH's value is the integrated package — one explicit owner per reserved key, privacy-safe history defaults, pinned dependencies, and reversible <code>mpz snapshot</code>/<code>mpz restore</code> rollback — not being the smallest possible startup profile.</li>
+          </ul>
+
+          <h2>Method</h2>
+          <p>The harness is <code>benchmarks/startup-comparison.zsh</code>. For every setup it creates a fresh temporary <code>HOME</code>, <code>ZDOTDIR</code>, and XDG directories, installs the framework or links the repository startup files, removes the cache for the cold sample, runs 3 warm-up shells, then runs 30 interleaved warm samples so load drift affects all setups equally.</p>
+          <p>Configurations:</p>
+          <ul>
+            <li><strong>Zsh (bare):</strong> empty user <code>.zshrc</code>.</li>
+            <li><strong>Oh My Zsh:</strong> shallow clone at the recorded commit, default <code>robbyrussell</code> theme and <code>git</code> plugin, auto-update disabled.</li>
+            <li><strong>Prezto:</strong> shallow clone with required submodules at the recorded commit, repository default <code>zpreztorc</code>.</li>
+            <li><strong>Zim:</strong> official installer on the recorded date; module commit recorded in the harness output.</li>
+            <li><strong>My Perfect ZSH:</strong> repository <code>.zshrc</code> and <code>.zshenv</code> symlinked into the temporary home, repository Atuin defaults copied into the temporary XDG config.</li>
+          </ul>
+          <p>System-wide <code>/etc/zsh/zshrc</code> is disabled for all setups with <code>setopt NO_GLOBAL_RCS</code> in the temporary <code>.zshenv</code> so the comparison measures the configurations, not host distribution defaults. My Perfect ZSH disables global RC duplication by default.</p>
+
+          <h2>Run it yourself</h2>
+          <pre class="command-code"><code>./benchmarks/startup-comparison.zsh 30
+./benchmarks/startup-comparison.zsh 30 --json /tmp/zsh-benchmark.json</code></pre>
+          <p>Requirements: Linux, Zsh, Git, curl, coreutils <code>timeout</code>, awk, and network access on first run to fetch frameworks. The script records commit hashes, core count, load before and after, and refuses to measure when load exceeds twice the core count unless <code>--ignore-load</code> is passed.</p>
+          <p>For the design behind the startup numbers, read <a href="fast-zsh-startup.html">the startup deep dive</a>; for feature tradeoffs, read <a href="oh-my-zsh-alternative.html">the Oh My Zsh comparison and FAQ</a>; or see <a href="zsh-framework-comparison.html">all Zsh frameworks compared</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container">
+        <h2>Benchmark your own terminal.</h2>
+        <p>Run the harness on your hardware and compare with your current setup. If My Perfect ZSH fits your workflow, star the repo.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="index.html#install">Install now</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="fast-zsh-startup.html">Read the deep dive</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-strip">
+      <div class="container docs-links">
+        <span>Explore</span>
+        <nav aria-label="Documentation links">
+          <a href="index.html">Home</a>
+          <a href="oh-my-zsh-alternative.html">Compare with Oh My Zsh</a>
+          <a href="fast-zsh-startup.html">Fast-startup deep dive</a>
+          <a href="zsh-framework-comparison.html">Zsh frameworks compared</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh">Repository</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/benchmarks/startup-comparison.zsh">Benchmark script</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
+          <a href="https://github.com/GFardad/my-perfect-zsh/discussions">Discussions</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
+        <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
+        <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>

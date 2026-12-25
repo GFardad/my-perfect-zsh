@@ -2,7 +2,7 @@
 
 **A fast, private, reversible Zsh configuration with pinned modules, a smart two-stage Tab, and zero network calls at startup.**
 
-[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Fast-startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
+[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Fast-startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html) · [Zsh benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html) · [Framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
 
 [![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml)
 [![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml)

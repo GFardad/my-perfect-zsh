@@ -1,0 +1,21 @@
+{
+  "dateUtc": "2026-12-25T19:30:49Z",
+  "hostCores": 14,
+  "loadStart": "20.16",
+  "loadEnd": "18.81",
+  "iterations": 30,
+  "warmups": 3,
+  "zsh": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+  "frameworks": [
+    {"id": "bare", "name": "Zsh (bare)", "version": "zsh 5.9.3", "coldMs": 3, "warmP50Ms": 3, "warmP95Ms": 8, "warmMaxMs": 13}
+,
+    {"id": "omz", "name": "Oh My Zsh (default)", "version": "ohmyzsh@85eb471", "coldMs": 289, "warmP50Ms": 30, "warmP95Ms": 45, "warmMaxMs": 47}
+,
+    {"id": "prezto", "name": "Prezto (default)", "version": "prezto@a7c6167", "coldMs": 248, "warmP50Ms": 44, "warmP95Ms": 62, "warmMaxMs": 65}
+,
+    {"id": "zim", "name": "Zim (official install)", "version": "zim@b678beb", "coldMs": 281, "warmP50Ms": 27, "warmP95Ms": 48, "warmMaxMs": 61}
+,
+    {"id": "mpz", "name": "My Perfect ZSH", "version": "v0.1.30@86315f1", "coldMs": 292, "warmP50Ms": 74, "warmP95Ms": 103, "warmMaxMs": 104}
+
+  ]
+}

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>My Perfect ZSH updates</title>
+  <subtitle>Fast, private, reversible Linux-first Zsh configuration</subtitle>
+  <link href="https://gfardad.github.io/my-perfect-zsh/feed.xml" rel="self" type="application/atom+xml"/>
+  <link href="https://gfardad.github.io/my-perfect-zsh/" rel="alternate" type="text/html"/>
+  <id>https://gfardad.github.io/my-perfect-zsh/</id>
+  <updated>2026-12-25T23:10:00Z</updated>
+  <author>
+    <name>GFardad</name>
+    <uri>https://github.com/GFardad</uri>
+  </author>
+  <entry>
+    <title>Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html</id>
+    <published>2026-12-25T23:00:00Z</published>
+    <updated>2026-12-25T23:00:00Z</updated>
+    <summary>Reproducible warm and cold startup comparison across bare Zsh, Oh My Zsh defaults, Prezto defaults, Zim, and My Perfect ZSH, with raw JSON and honest tradeoffs.</summary>
+  </entry>
+  <entry>
+    <title>Zsh frameworks compared</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html</id>
+    <published>2026-12-25T22:50:00Z</published>
+    <updated>2026-12-25T22:50:00Z</updated>
+    <summary>Oh My Zsh, Prezto, Zim, zsh4humans, bare Zsh, and My Perfect ZSH compared by model, keys, startup, privacy, rollback, and platform.</summary>
+  </entry>
+  <entry>
+    <title>Designing a Zsh setup that starts in 50 ms</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html</id>
+    <published>2026-12-25T16:00:00Z</published>
+    <updated>2026-12-25T16:00:00Z</updated>
+    <summary>How My Perfect ZSH keeps startup under its warm budget with ordered modules, cached tool init, local vcs_info, privacy boundaries, and smart two-stage Tab.</summary>
+  </entry>
+  <entry>
+    <title>My Perfect ZSH vs Oh My Zsh</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html</id>
+    <published>2026-12-25T12:00:00Z</published>
+    <updated>2026-12-25T12:00:00Z</updated>
+    <summary>An honest feature comparison with Oh My Zsh plus a migration, privacy, performance, and packaging FAQ.</summary>
+  </entry>
+  <entry>
+    <title>My Perfect ZSH v0.1.30</title>
+    <link href="https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30" rel="alternate" type="text/html"/>
+    <id>https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30</id>
+    <published>2026-12-25T17:38:00Z</published>
+    <updated>2026-12-25T17:38:00Z</updated>
+    <summary>Added startup deep dive, interactive Smart Tab sandbox, Nix flake, Debian/PPA metadata improvements, and contributor docs.</summary>
+  </entry>
+</feed>
