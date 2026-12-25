@@ -298,7 +298,7 @@ zpty -b mpz_fast_tab_test env \
   TERM="xterm-256color" \
   /usr/bin/zsh -i
 
-typeset -g FAST_OUTPUT=''
+typeset -g FAST_OUTPUT='' FAST_UNREAD=''
 fast_read() {
   local pattern="$1" chunk='' needle=''
   needle=${pattern#\*}
@@ -308,7 +308,11 @@ fast_read() {
     chunk=''
     zpty -r mpz_fast_tab_test chunk || true
     FAST_OUTPUT+="$chunk"
-    [[ "$FAST_OUTPUT" == *"$needle"* ]] && return 0
+    FAST_UNREAD+="$chunk"
+    if [[ "$FAST_UNREAD" == *"$needle"* ]]; then
+      FAST_UNREAD=''
+      return 0
+    fi
     [[ -n "$chunk" ]] || sleep 0.02
   done
   fail "fast startup pty wait timed out for $needle"
