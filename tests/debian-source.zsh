@@ -217,9 +217,11 @@ for dir in ${(s.:.)PATH}; do
   ln -sf -t "$shim" "$dir"/*(N.) 2>/dev/null
 done
 rm -f -- "$shim/dput"
-# The builder verifies .changes checksums with these; keep them available in the
-# synthetic PATH so the missing-dput gate is what fails.
-for tool in awk sha256sum; do
+# Keep the builder's runtime tools available in the synthetic PATH so the
+# missing-dput gate is what fails, even when a host's binaries are symlinks.
+for tool in awk sha256sum date mktemp dpkg-source dpkg-genchanges \
+  dpkg-parsechangelog dpkg-gencontrol dpkg-deb tar gzip xz perl bash env gpg \
+  grep sed install chmod mv cat rm mkdir cp; do
   tool_path=$(command -v "$tool") || continue
   ln -sf -- "$tool_path" "$shim/$tool"
 done
@@ -228,6 +230,9 @@ if PATH="$shim" LAUNCHPAD_PPA='ppa:example/ppa' PPA_OUTPUT="$tmp/ppa-upload" \
   fail 'LAUNCHPAD_PPA without dput fails'
 else
   pass 'LAUNCHPAD_PPA without dput fails'
+  if [[ "$(<"$tmp/upload.err")" != *'dput'* ]]; then
+    sed -n '1,10p' "$tmp/upload.err" >&2
+  fi
   assert_contains "$(<"$tmp/upload.err")" 'dput' 'upload failure names dput'
 fi
 
