@@ -472,6 +472,8 @@ nix build .#default                 # build the Nix package
 ./tests/run --no-perf       # skip the benchmark
 ./scripts/check-syntax.sh   # zsh -n for every runtime file
 ./scripts/install --check   # verify vendor commits and tool versions
+./benchmarks/startup-comparison.zsh 30  # compare Zsh setup startup times
+nix build .#default         # build the Nix package
 ```
 
 The test suite proves startup silence, no forbidden startup processes, reserved

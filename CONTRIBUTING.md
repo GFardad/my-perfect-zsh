@@ -76,4 +76,5 @@ Useful targeted commands:
 
 Maintainers review for correctness, the design principles above, and test
 coverage. By contributing, you agree that your contribution is licensed under
-the repository's [MIT License](LICENSE).
+the repository's [MIT License](LICENSE). Participation in this project is
+governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
