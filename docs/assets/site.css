@@ -1059,6 +1059,15 @@ footer {
   color: var(--text);
 }
 
+.footer-row>span a {
+  color: var(--accent-soft);
+  text-decoration: none;
+}
+
+.footer-row>span a:hover {
+  color: var(--accent);
+}
+
 @media (max-width: 960px) {
 
   .hero-grid,

@@ -14,6 +14,8 @@
 
 [![My Perfect ZSH terminal preview](docs/assets/readme-hero.png)](https://gfardad.github.io/my-perfect-zsh/)
 
+Built and maintained by [GFardad](https://github.com/GFardad).
+
 A fast, coherent, publishable Zsh configuration built from pinned modules rather
 than a plugin framework.
 
