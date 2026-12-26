@@ -59,6 +59,8 @@ NON_INTERACTIVE=0
 MIGRATION=''
 INSTALL_SYSTEM_DEPS=1
 SKIP_VENDOR=0
+ALLOW_VERSION_DRIFT=0
+SYSTEM_PACKAGES_ATTEMPTED=0
 CONFIG_DIR="$XDG_CONFIG_HOME/my-perfect-zsh"
 
 # --- Output -----------------------------------------------------------------
@@ -113,6 +115,8 @@ Options:
                                         everything else
   --no-system-deps      never invoke a package manager or sudo
   --no-vendor           do not fetch or verify vendored checkouts
+  --allow-version-drift
+                        accept tool versions that differ from deps.lock
   --yes                 accept every prompt (non-interactive default: 'replace')
   --dry-run             print the plan; change nothing
   --config DIR          machine-local configuration directory; must match the
@@ -140,6 +144,7 @@ while (($#)); do
     --migration=*) MIGRATION=${1#*=}; shift ;;
     --no-system-deps) INSTALL_SYSTEM_DEPS=0; shift ;;
     --no-vendor) SKIP_VENDOR=1; shift ;;
+    --allow-version-drift) ALLOW_VERSION_DRIFT=1; shift ;;
     --yes) ASSUME_YES=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --config)
@@ -179,7 +184,10 @@ typeset -g SUDO_CMD=''
 
 detect_distro() {
   local release='' name='' pretty=''
-  if [[ -r /etc/os-release ]]; then
+  if [[ -n "${MPZ_OS_RELEASE:-}" ]]; then
+    [[ -r "$MPZ_OS_RELEASE" ]] || die "cannot read os-release fixture: $MPZ_OS_RELEASE"
+    release="$MPZ_OS_RELEASE"
+  elif [[ -r /etc/os-release ]]; then
     release=/etc/os-release
   elif [[ -r /usr/lib/os-release ]]; then
     release=/usr/lib/os-release
@@ -332,7 +340,9 @@ system_package_plan() {
       packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
       ;;
     apt)
-      packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
+      # atuin is not packaged for Ubuntu 24.04 (noble). The runtime integrates
+      # with atuin when it is present, so skip it here instead of failing apt.
+      packages+=(zoxide fzf bat eza fd-find ripgrep thefuck curl)
       ;;
     dnf)
       packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
@@ -386,11 +396,34 @@ install_system_packages() {
   fi
 
   progress "installing system packages: ${packages[*]}"
+  SYSTEM_PACKAGES_ATTEMPTED=1
   case "$PKG_MANAGER" in
     pacman) "${prefix[@]}" "$command_name" -S --needed --noconfirm "${packages[@]}" ;;
     apt)
       "${prefix[@]}" apt-get update
-      "${prefix[@]}" apt-get install -y "${packages[@]}"
+      # Distro repositories do not carry every tool on every release. Query
+      # availability first and install what exists rather than failing the
+      # whole transaction on one missing package name.
+      local -a available=()
+      local -a unavailable=()
+      local package
+      for package in "${packages[@]}"; do
+        # apt-cache is read-only and needs no root; avoiding sudo here keeps
+        # the availability probes from re-authenticating once per package.
+        if apt-cache show "$package" >/dev/null 2>&1; then
+          available+=("$package")
+        else
+          unavailable+=("$package")
+        fi
+      done
+      if (( ${#unavailable[@]} )); then
+        warn "skipping packages not available in apt: ${unavailable[*]}"
+      fi
+      if (( ${#available[@]} )); then
+        "${prefix[@]}" apt-get install -y "${available[@]}"
+      else
+        warn 'no requested packages are available in apt'
+      fi
       ;;
     dnf) "${prefix[@]}" dnf install -y "${packages[@]}" ;;
     zypper) "${prefix[@]}" zypper --non-interactive install -y --auto-agree-with-licenses "${packages[@]}" ;;
@@ -1021,11 +1054,20 @@ main() {
     if (( DRY_RUN )); then
       info 'would run scripts/install'
     else
+      local -a install_args=()
+      if (( ALLOW_VERSION_DRIFT || SYSTEM_PACKAGES_ATTEMPTED )); then
+        install_args+=(--allow-version-drift)
+      fi
+      if (( SYSTEM_PACKAGES_ATTEMPTED )); then
+        info 'accepting distro-provided tool versions that differ from deps.lock (scripts/install --check stays strict)'
+      elif (( ALLOW_VERSION_DRIFT )); then
+        info 'accepting tool versions that differ from deps.lock (--allow-version-drift)'
+      fi
       if (( pass_link_to_install_script )); then
-        "$INSTALL_SCRIPT" || die 'scripts/install failed'
+        "$INSTALL_SCRIPT" "${install_args[@]}" || die 'scripts/install failed'
       else
         # keep mode must not replace the user's startup files.
-        "$INSTALL_SCRIPT" --no-link || die 'scripts/install failed'
+        "$INSTALL_SCRIPT" --no-link "${install_args[@]}" || die 'scripts/install failed'
       fi
     fi
     # scripts/install wrote its own rollback record; the installer does not

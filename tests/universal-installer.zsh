@@ -259,6 +259,176 @@ BAD_CONFIG_OUTPUT=$(run_installer "$TEMP_ROOT/migration" --yes \
 assert_contains "$BAD_CONFIG_OUTPUT" '--config must be the directory the runtime reads' \
   'a --config path the runtime would ignore is rejected'
 
+# --- --allow-version-drift and package-manager resilience -------------------
+#
+# These cases copy scripts/installer into a sandbox root with a fake
+# scripts/install, so the real scripts/install and the host package manager are
+# never invoked. Package-manager behavior is exercised through fake executables
+# on a private PATH and an os-release fixture.
+sandbox_installer_root() {
+  local root="$1"
+  mkdir -p "$root/scripts" "$root/home" \
+    "$root/xdg" "$root/xdg-cache" "$root/xdg-state" "$root/xdg-data"
+  cp -- "$INSTALLER" "$root/scripts/installer"
+  chmod +x "$root/scripts/installer"
+}
+
+write_fake_install() {
+  local root="$1"
+  cat >"$root/scripts/install" <<'EOF'
+#!/usr/bin/env sh
+printf 'invoked:%s\n' "$*" >> "${MPZ_FAKE_INSTALL_LOG:?}"
+exit 0
+EOF
+  chmod +x "$root/scripts/install"
+}
+
+sandbox_run() {
+  local root="$1" os_release="$2" path_prefix="$3"
+  shift 3
+  env \
+    HOME="$root/home" \
+    ZDOTDIR="$root/home" \
+    XDG_CONFIG_HOME="$root/xdg" \
+    XDG_CACHE_HOME="$root/xdg-cache" \
+    XDG_STATE_HOME="$root/xdg-state" \
+    XDG_DATA_HOME="$root/xdg-data" \
+    MPZ_FAKE_INSTALL_LOG="$root/install.log" \
+    MPZ_OS_RELEASE="$os_release" \
+    PATH="${path_prefix:+$path_prefix:}$PATH" \
+    "$root/scripts/installer" "$@" 2>&1
+}
+
+HELP_OUTPUT=$("$INSTALLER" --help 2>&1)
+assert_eq 0 "$?" 'installer --help succeeds'
+assert_contains "$HELP_OUTPUT" '--allow-version-drift' \
+  'usage documents --allow-version-drift'
+
+# Explicit flag: forwarded in both scripts/install invocation modes.
+DRIFT_ROOT="$TEMP_ROOT/drift-explicit"
+sandbox_installer_root "$DRIFT_ROOT"
+write_fake_install "$DRIFT_ROOT"
+DRIFT_OUTPUT=$(sandbox_run "$DRIFT_ROOT" '' '' \
+  --no-system-deps --yes --migration replace --allow-version-drift)
+assert_eq 0 "$?" 'installer accepts --allow-version-drift'
+assert_file_contains "$DRIFT_ROOT/install.log" '--allow-version-drift' \
+  'replace mode forwards explicit --allow-version-drift to scripts/install'
+assert_file_not_contains "$DRIFT_ROOT/install.log" '--no-link' \
+  'replace mode invokes scripts/install without --no-link'
+
+KEEP_DRIFT_ROOT="$TEMP_ROOT/drift-explicit-keep"
+sandbox_installer_root "$KEEP_DRIFT_ROOT"
+write_fake_install "$KEEP_DRIFT_ROOT"
+KEEP_DRIFT_OUTPUT=$(sandbox_run "$KEEP_DRIFT_ROOT" '' '' \
+  --no-system-deps --yes --migration keep --allow-version-drift)
+assert_eq 0 "$?" 'keep mode accepts --allow-version-drift'
+assert_file_contains "$KEEP_DRIFT_ROOT/install.log" '--no-link --allow-version-drift' \
+  'keep mode forwards explicit --allow-version-drift with --no-link'
+
+# Without the flag and without running a package manager, checks stay strict.
+STRICT_ROOT="$TEMP_ROOT/drift-strict"
+sandbox_installer_root "$STRICT_ROOT"
+write_fake_install "$STRICT_ROOT"
+STRICT_OUTPUT=$(sandbox_run "$STRICT_ROOT" '' '' \
+  --no-system-deps --yes --migration replace)
+assert_eq 0 "$?" 'installer succeeds with --no-system-deps'
+assert_file_contains "$STRICT_ROOT/install.log" 'invoked:' \
+  'sandbox fake scripts/install ran'
+assert_file_not_contains "$STRICT_ROOT/install.log" '--allow-version-drift' \
+  'no package manager and no flag keeps scripts/install strict'
+
+# Ubuntu 24.04 apt: atuin is not in noble, and another requested package may
+# also be missing. The installer must query availability after apt-get update,
+# install only available packages, warn about skipped ones, and complete.
+APT_ROOT="$TEMP_ROOT/apt-resilience"
+sandbox_installer_root "$APT_ROOT"
+write_fake_install "$APT_ROOT"
+mkdir -p "$APT_ROOT/bin" "$APT_ROOT/os"
+cat >"$APT_ROOT/os/os-release" <<'EOF'
+ID=ubuntu
+PRETTY_NAME="Ubuntu 24.04 LTS"
+EOF
+cat >"$APT_ROOT/unavailable" <<'EOF'
+atuin
+thefuck
+EOF
+cat >"$APT_ROOT/bin/sudo" <<'EOF'
+#!/usr/bin/env sh
+exec "$@"
+EOF
+cat >"$APT_ROOT/bin/apt-get" <<'EOF'
+#!/usr/bin/env sh
+printf 'apt-get %s\n' "$*" >> "$MPZ_FAKE_SYSTEM_LOG"
+case "${1:-}" in
+  update) exit 0 ;;
+  install)
+    shift 2
+    for package in "$@"; do
+      if grep -Fxq -- "$package" "$MPZ_FAKE_APT_UNAVAILABLE"; then
+        printf 'E: Unable to locate package %s\n' "$package" >&2
+        exit 100
+      fi
+    done
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+cat >"$APT_ROOT/bin/apt-cache" <<'EOF'
+#!/usr/bin/env sh
+printf 'apt-cache %s\n' "$*" >> "$MPZ_FAKE_SYSTEM_LOG"
+printf '%s\n' "${2:-}" >> "$MPZ_FAKE_APT_QUERIED"
+if [ "${1:-}" = show ] && grep -Fxq -- "${2:-}" "$MPZ_FAKE_APT_UNAVAILABLE"; then
+  exit 100
+fi
+exit 0
+EOF
+chmod +x "$APT_ROOT/bin/sudo" "$APT_ROOT/bin/apt-get" "$APT_ROOT/bin/apt-cache"
+export MPZ_FAKE_SYSTEM_LOG="$APT_ROOT/system.log"
+export MPZ_FAKE_APT_UNAVAILABLE="$APT_ROOT/unavailable"
+export MPZ_FAKE_APT_QUERIED="$APT_ROOT/queried.log"
+APT_OUTPUT=$(sandbox_run "$APT_ROOT" "$APT_ROOT/os/os-release" "$APT_ROOT/bin" \
+  --yes --migration keep)
+APT_RC=$?
+assert_eq 0 "$APT_RC" 'installer tolerates unavailable apt packages and completes'
+APT_SYSTEM_LOG=$(<"$APT_ROOT/system.log")
+APT_QUERIED=$(<"$APT_ROOT/queried.log")
+APT_INSTALL_LINE=$(grep -E '^apt-get install ' "$APT_ROOT/system.log" || print -r -- '')
+assert_contains "$APT_SYSTEM_LOG" 'apt-get update' \
+  'apt path runs apt-get update before filtering'
+assert_contains "$APT_OUTPUT" 'skipping packages not available in apt: thefuck' \
+  'apt path warns about skipped unavailable packages'
+assert_not_contains "$APT_QUERIED" 'atuin' \
+  'apt package plan excludes atuin before querying availability'
+assert_not_contains "$APT_INSTALL_LINE" 'atuin' \
+  'apt install never requests atuin'
+assert_not_contains "$APT_INSTALL_LINE" 'thefuck' \
+  'apt install omits packages reported unavailable'
+assert_contains "$APT_INSTALL_LINE" 'zoxide' \
+  'apt install still requests available packages'
+assert_contains "$APT_INSTALL_LINE" 'fzf' \
+  'apt install keeps fzf from the plan'
+assert_not_contains "$APT_OUTPUT" 'some packages could not be installed' \
+  'apt transaction succeeds after filtering'
+assert_file_contains "$APT_ROOT/install.log" '--allow-version-drift' \
+  'installer forwards --allow-version-drift after invoking apt'
+assert_contains "$APT_OUTPUT" 'accepting distro-provided tool versions' \
+  'installer explains that distro-provided tool drift is accepted'
+assert_contains "$APT_OUTPUT" 'scripts/install --check stays strict' \
+  'installer notes that strict checks still warn'
+
+# Dry-run must not invoke apt-get, apt-cache, or scripts/install.
+export MPZ_FAKE_SYSTEM_LOG="$APT_ROOT/dry-system.log"
+export MPZ_FAKE_APT_QUERIED="$APT_ROOT/dry-queried.log"
+: >"$APT_ROOT/install.log"
+APT_DRY_OUTPUT=$(sandbox_run "$APT_ROOT" "$APT_ROOT/os/os-release" "$APT_ROOT/bin" \
+  --dry-run --yes --migration keep)
+assert_eq 0 "$?" 'installer dry run with apt fixture succeeds'
+assert_file_absent "$APT_ROOT/dry-system.log" \
+  'dry run does not invoke apt-get or apt-cache'
+assert_file_not_contains "$APT_ROOT/install.log" 'invoked:' \
+  'dry run does not invoke scripts/install'
+
 # --- Reserved-key lists must stay in sync with modules/keys.zsh ------------
 #
 # The installer copies the sequences keys.zsh rebinds into three hand-written
