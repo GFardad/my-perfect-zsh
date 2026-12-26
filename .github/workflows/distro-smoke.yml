@@ -28,6 +28,8 @@ jobs:
             image: ubuntu:24.04
           - name: Fedora
             image: fedora:latest
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed
           - name: Arch Linux
             image: archlinux:base
     steps:
@@ -45,8 +47,11 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh git curl ca-certificates >/dev/null
             elif command -v dnf >/dev/null 2>&1; then
               dnf install -y -q zsh git curl ca-certificates >/dev/null
+            elif command -v zypper >/dev/null 2>&1; then
+              zypper --non-interactive --gpg-auto-import-keys refresh >/dev/null
+              zypper --non-interactive install -y zsh git curl ca-certificates >/dev/null
             elif command -v pacman >/dev/null 2>&1; then
-              pacman -Sy --noconfirm --needed zsh git curl >/dev/null
+              pacman -Syu --noconfirm --needed zsh git curl >/dev/null
             else
               echo "unsupported package manager" >&2
               exit 1

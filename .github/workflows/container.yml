@@ -1,8 +1,6 @@
 name: Container image
 
 on:
-  push:
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -32,14 +30,10 @@ jobs:
           repo=ghcr.io/gfardad/my-perfect-zsh
           tags="$repo:$GITHUB_SHA"
           version=$GITHUB_SHA
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version=${BASH_REMATCH[1]}
             tags+=$'\n'"$repo:$GITHUB_REF_NAME"
             tags+=$'\n'"$repo:latest"
-            if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              version=${BASH_REMATCH[1]}
-            fi
-          elif [[ "$GITHUB_REF_NAME" == main ]]; then
-            tags+=$'\n'"$repo:edge"
           fi
           {
             echo 'tags<<EOF'

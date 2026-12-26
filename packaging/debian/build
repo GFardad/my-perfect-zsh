@@ -76,7 +76,7 @@ Package: my-perfect-zsh
 Version: ${version}-1
 Architecture: all
 Maintainer: Fardad Hamvar <fardad.hamvar.dev@gmail.com>
-Depends: bash, git, zsh
+Depends: bash, ca-certificates, git, zsh
 Suggests: atuin, zoxide, fzf
 Section: shells
 Priority: optional

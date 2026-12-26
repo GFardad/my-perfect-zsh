@@ -59,9 +59,9 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the maintainer, GFardad, through the private contact methods listed
-on https://github.com/GFardad. All complaints will be reviewed and investigated
-promptly and fairly.
+reported to the maintainer, GFardad, at fardad.hamvar.dev@gmail.com or through
+the private contact methods listed on https://github.com/GFardad. All
+complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.
