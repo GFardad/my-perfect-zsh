@@ -244,8 +244,8 @@ include every default sequence you want to keep. For example, to add
 
 ```zsh
 # ~/.config/my-perfect-zsh/local.d/10-word-motion.zsh
-typeset -ga MPZ_COPY_KEYS=('^[[99;6u' '\eC' '^[[67;4u' '^[[27;4;67~' '^[[2;5~' '^[[2\^')
-typeset -ga MPZ_PASTE_KEYS=('^[[118;6u' '\eV' '^[[86;4u' '^[[27;4;86~' '^[[2;6~' '^[[2;3~')
+typeset -ga MPZ_COPY_KEYS=('\eC' '^[[99;4u' '^[[67;4u' '^[[27;4;67~' '^[[2;5~' '^[[2\^' '^[[99;6u')
+typeset -ga MPZ_PASTE_KEYS=('\eV' '^[[118;4u' '^[[86;4u' '^[[27;4;86~' '^[[2;6~' '^[[2;3~' '^[[118;6u')
 ```
 
 Set `MPZ_CLIPBOARD=0` to disable only clipboard bindings, or
@@ -494,9 +494,9 @@ and skips.
 
 Release artifacts are signed when the release workflow's
 `RELEASE_GPG_PRIVATE_KEY` secret is configured; without it they publish
-unsigned and the workflow posts a notice. The current release, `v0.1.36`, is
-signed: its GitHub release includes `.sha256` checksums and `.asc` signatures
-for the source archive and the `.deb`. Mirroring, AUR publication, and PPA
+unsigned and the workflow posts a notice. The signed release used in this
+verification example, `v0.1.36`, includes `.sha256` checksums and `.asc`
+signatures for the source archive and the `.deb` on its GitHub release. Mirroring, AUR publication, and PPA
 upload are credential-gated in the same way (see the secrets table above).
 
 The release signing key is:
