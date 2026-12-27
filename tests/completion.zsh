@@ -13,12 +13,12 @@ typeset -g PASSED=0
 typeset -g FAILED=0
 
 ok() {
-  (( PASSED++ ))
+  ((PASSED++))
   print -r -- "ok - $1"
 }
 
 fail() {
-  (( FAILED++ ))
+  ((FAILED++))
   print -u2 -- "not ok - $1"
 }
 
@@ -61,6 +61,30 @@ if ! zmodload zsh/zpty 2>/dev/null; then
   exit 1
 fi
 
+# Some hosts can load zsh/zpty but cannot allocate a pseudo-terminal without a
+# controlling TTY. Probe the ability directly and re-exec the suite once under
+# script(1) only when allocation actually fails.
+if ! zpty -b mpz_zpty_probe /bin/sh -c 'exit 0' 2>/dev/null; then
+  if [[ ${MPZ_ZPTY_REEXEC:-} == 1 ]]; then
+    fail 'zsh/zpty can allocate a pseudo-terminal'
+    print -u2 -- 'completion: zpty still cannot allocate a pseudo-terminal under script(1); run from an interactive terminal or check pty support (/dev/ptmx)'
+    print -r -- "completion: ${PASSED} passed, ${FAILED} failed"
+    exit 1
+  fi
+  if [[ -z ${commands[script]:-} ]]; then
+    fail 'zsh/zpty can allocate a pseudo-terminal'
+    print -u2 -- 'completion: zpty cannot allocate a pseudo-terminal and script(1) is unavailable; install util-linux script(1) or run from an interactive terminal'
+    print -r -- "completion: ${PASSED} passed, ${FAILED} failed"
+    exit 1
+  fi
+  typeset -g ZSH_BIN
+  ZSH_BIN=$(command -v zsh 2>/dev/null) || ZSH_BIN=/usr/bin/zsh
+  export MPZ_ZPTY_REEXEC=1
+  exec ${commands[script]} -qec \
+    "stty -onlcr 2>/dev/null; exec ${(q)ZSH_BIN} ${(q)0} ${(q)@}" /dev/null
+fi
+zpty -d mpz_zpty_probe 2>/dev/null || true
+
 TEMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mpz-completion.XXXXXX") || exit 1
 cleanup() {
   zpty -d mpz_comp_test 2>/dev/null || true
@@ -88,14 +112,14 @@ mkdir -p \
   "$SNAPSHOT_DIR/2026-01-01-baseline" \
   "$SNAPSHOT_DIR/2026-01-02-upgrade"
 
-print -r -- 'sentinel' > "$WORK_DIR/mpz-cwd-sentinel-alpha.txt"
+print -r -- 'sentinel' >"$WORK_DIR/mpz-cwd-sentinel-alpha.txt"
 
 HARNESS="$TEMP_ROOT/harness.zsh"
 META_LOG="$TEMP_ROOT/meta.log"
 CASES_LOG="$TEMP_ROOT/cases.log"
 DIRECT_SPEC="$TEMP_ROOT/direct.zsh"
 
-cat > "$HARNESS" <<'EOF'
+cat >"$HARNESS" <<'EOF'
 source "$MPZ_ROOT/modules/options.zsh"
 source "$MPZ_ROOT/modules/completion.zsh"
 
@@ -189,7 +213,7 @@ run_direct_case() {
   {
     print -r -- "_mpz_case_label=${(q)label}"
     print -r -- "$spec"
-  } > "$DIRECT_SPEC"
+  } >"$DIRECT_SPEC"
   zpty -w -n mpz_comp_test $'\x18\x0e'
   zpty -r mpz_comp_test ZPTY_OUT "*__STEP_DONE__*"
   zpty -w -n mpz_comp_test $'\x15'
@@ -221,7 +245,7 @@ zpty -d mpz_comp_test 2>/dev/null || true
 typeset -A META_MAP
 while IFS='=' read -r k v; do
   [[ -n "$k" ]] && META_MAP[$k]="$v"
-done < "$META_LOG"
+done <"$META_LOG"
 
 typeset -A CASE_RC CASE_NMATCHES CASE_HITS
 while IFS='|' read -r mode label rc nmatches hits; do
@@ -230,7 +254,7 @@ while IFS='|' read -r mode label rc nmatches hits; do
   CASE_RC[$key]="$rc"
   CASE_NMATCHES[$key]="$nmatches"
   CASE_HITS[$key]="$hits"
-done < "$CASES_LOG"
+done <"$CASES_LOG"
 
 # (d) completer zstyle order and compdef registration.
 assert_eq '_complete _match _files' "${META_MAP[completer]-}" \
@@ -309,4 +333,4 @@ assert_contains ",$ls_opt_hits," ',-l,' 'ls -<TAB> offers -l option'
 assert_not_contains "$ls_opt_hits" 'mpz-cwd-sentinel-alpha.txt' 'ls -<TAB> does not dump cwd files'
 
 print -r -- "completion: ${PASSED} passed, ${FAILED} failed"
-(( FAILED == 0 ))
+((FAILED == 0))

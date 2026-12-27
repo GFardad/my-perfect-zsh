@@ -705,7 +705,11 @@ for runtime_file in \
     fail "syntax: ${runtime_file:t}"
   fi
 done
-if "$ROOT/scripts/install" --check >"$TEMP_ROOT/install-check.out" 2>&1; then
+INSTALL_CHECK_ARGS=(--check)
+if [[ ${MPZ_TEST_ALLOW_VERSION_DRIFT:-} == 1 ]]; then
+  INSTALL_CHECK_ARGS+=(--allow-version-drift)
+fi
+if "$ROOT/scripts/install" "${INSTALL_CHECK_ARGS[@]}" >"$TEMP_ROOT/install-check.out" 2>&1; then
   pass 'vendored dependencies match deps.lock'
 else
   fail 'vendored dependencies match deps.lock'

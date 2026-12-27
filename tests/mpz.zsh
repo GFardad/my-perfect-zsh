@@ -588,5 +588,303 @@ fi
 assert_eq 'key = "value"' "$(<"$TREE_REPO/atuin/config.toml")" \
   'restoring leaves a symlinked tree root target untouched'
 
+# Steam 16: `restore show` previews captured symlinks with their current state
+# and reports per-tree counts for files, symlinks, and special entries.
+SHOW_LINK_HOME="$TEMP_ROOT/show-link-home"
+SHOW_LINK_CONFIG="$TEMP_ROOT/show-link-xdg/config"
+SHOW_LINK_STATE="$TEMP_ROOT/show-link-xdg/state"
+SHOW_LINK_DATA="$TEMP_ROOT/show-link-xdg/data"
+SHOW_LINK_CACHE="$TEMP_ROOT/show-link-xdg/cache"
+SHOW_LINK_SNAPSHOTS="$SHOW_LINK_STATE/my-perfect-zsh/snapshots"
+SHOW_LINK_OUTSIDE="$TEMP_ROOT/show-link-outside"
+SHOW_LINK_TREE="$SHOW_LINK_CONFIG/my-perfect-zsh/local.d"
+mkdir -p "$SHOW_LINK_HOME" "$SHOW_LINK_TREE" "$SHOW_LINK_STATE/zsh" \
+  "$SHOW_LINK_DATA" "$SHOW_LINK_OUTSIDE"
+printf '# show link home\n' >"$SHOW_LINK_HOME/.zshrc"
+printf 'typeset -g SHOW_KEEP=1\n' >"$SHOW_LINK_TREE/10-keep.zsh"
+printf 'same\n' >"$SHOW_LINK_OUTSIDE/same"
+printf 'original\n' >"$SHOW_LINK_OUTSIDE/original"
+printf 'other\n' >"$SHOW_LINK_OUTSIDE/other"
+printf 'deleted\n' >"$SHOW_LINK_OUTSIDE/deleted"
+printf 'post\n' >"$SHOW_LINK_OUTSIDE/post"
+SHOW_LINK_SAME="$SHOW_LINK_TREE/same-link"
+SHOW_LINK_CHANGED="$SHOW_LINK_TREE/changed-link"
+SHOW_LINK_DELETED="$SHOW_LINK_TREE/deleted-link"
+SHOW_LINK_POST="$SHOW_LINK_TREE/post-link"
+ln -s -- "$SHOW_LINK_OUTSIDE/same" "$SHOW_LINK_SAME"
+ln -s -- "$SHOW_LINK_OUTSIDE/original" "$SHOW_LINK_CHANGED"
+ln -s -- "$SHOW_LINK_OUTSIDE/deleted" "$SHOW_LINK_DELETED"
+run_show_link_mpz() {
+  HOME="$SHOW_LINK_HOME" XDG_CONFIG_HOME="$SHOW_LINK_CONFIG" \
+    XDG_STATE_HOME="$SHOW_LINK_STATE" XDG_DATA_HOME="$SHOW_LINK_DATA" \
+    XDG_CACHE_HOME="$SHOW_LINK_CACHE" "$MPZ" "$@" 2>&1
+}
+run_show_link_mpz snapshot --label show-links >/dev/null 2>&1
+assert_eq 0 "$?" 'snapshot for symlink show preview exits successfully'
+SHOW_LINK_SNAP_ID=$(ls "$SHOW_LINK_SNAPSHOTS" 2>/dev/null | head -1)
+rm -f -- "$SHOW_LINK_CHANGED"
+ln -s -- "$SHOW_LINK_OUTSIDE/other" "$SHOW_LINK_CHANGED"
+rm -f -- "$SHOW_LINK_DELETED"
+ln -s -- "$SHOW_LINK_OUTSIDE/post" "$SHOW_LINK_POST"
+SHOW_LINK_OUTPUT=$(run_show_link_mpz restore show "$SHOW_LINK_SNAP_ID")
+assert_eq 0 "$?" 'restore show with symlink entries exits successfully'
+assert_contains "$SHOW_LINK_OUTPUT" \
+  "$SHOW_LINK_SAME -> $SHOW_LINK_OUTSIDE/same (already identical)" \
+  'restore show reports an identical captured symlink'
+assert_contains "$SHOW_LINK_OUTPUT" \
+  "$SHOW_LINK_CHANGED -> $SHOW_LINK_OUTSIDE/original (currently a symlink to $SHOW_LINK_OUTSIDE/other)" \
+  'restore show reports a captured symlink that now points elsewhere'
+assert_contains "$SHOW_LINK_OUTPUT" \
+  "$SHOW_LINK_DELETED -> $SHOW_LINK_OUTSIDE/deleted (does not exist yet)" \
+  'restore show reports a captured symlink that was deleted'
+assert_contains "$SHOW_LINK_OUTPUT" 'captured: 1 files, 3 symlinks, 0 special entries' \
+  'restore show counts captured files and symlinks per tree'
+if [[ "$SHOW_LINK_OUTPUT" != *'4 symlinks'* ]]; then
+  pass 'restore show counts only captured symlinks in the prune summary'
+else
+  fail 'restore show counts only captured symlinks in the prune summary'
+fi
+if [[ "$SHOW_LINK_OUTPUT" != *"$SHOW_LINK_POST"* ]]; then
+  pass 'restore show does not list an unrecorded post-snapshot symlink'
+else
+  fail 'restore show does not list an unrecorded post-snapshot symlink'
+fi
+rm -f -- "$SHOW_LINK_SAME"
+mkdir -- "$SHOW_LINK_SAME"
+rm -f -- "$SHOW_LINK_CHANGED"
+printf 'now a regular file\n' >"$SHOW_LINK_CHANGED"
+SHOW_LINK_OUTPUT2=$(run_show_link_mpz restore show "$SHOW_LINK_SNAP_ID")
+assert_eq 0 "$?" 'restore show with directory and file symlink destinations exits successfully'
+assert_contains "$SHOW_LINK_OUTPUT2" \
+  "$SHOW_LINK_SAME -> $SHOW_LINK_OUTSIDE/same (currently a directory)" \
+  'restore show reports a symlink destination that is currently a directory'
+assert_contains "$SHOW_LINK_OUTPUT2" \
+  "$SHOW_LINK_CHANGED -> $SHOW_LINK_OUTSIDE/original (currently a file)" \
+  'restore show reports a symlink destination that is currently a file'
+
+# Steam 17: captured FIFOs survive prerelease restore, deleted or replaced FIFOs
+# are recreated with their recorded mode, and post-snapshot FIFOs are pruned.
+FIFO_HOME="$TEMP_ROOT/fifo-home"
+FIFO_CONFIG="$TEMP_ROOT/fifo-xdg/config"
+FIFO_STATE="$TEMP_ROOT/fifo-xdg/state"
+FIFO_DATA="$TEMP_ROOT/fifo-xdg/data"
+FIFO_CACHE="$TEMP_ROOT/fifo-xdg/cache"
+FIFO_SNAPSHOTS="$FIFO_STATE/my-perfect-zsh/snapshots"
+FIFO_OUTSIDE="$TEMP_ROOT/fifo-outside"
+FIFO_TREE="$FIFO_CONFIG/my-perfect-zsh/local.d"
+mkdir -p "$FIFO_HOME" "$FIFO_TREE" "$FIFO_STATE/zsh" "$FIFO_DATA" \
+  "$FIFO_OUTSIDE"
+printf '# fifo home\n' >"$FIFO_HOME/.zshrc"
+printf 'typeset -g FIFO_KEEP=1\n' >"$FIFO_TREE/10-keep.zsh"
+printf 'outside fifo target\n' >"$FIFO_OUTSIDE/keep"
+FIFO_LINK="$FIFO_TREE/show-link"
+ln -s -- "$FIFO_OUTSIDE/keep" "$FIFO_LINK"
+KEPT_FIFO="$FIFO_TREE/kept-fifo"
+RECREATE_FIFO="$FIFO_TREE/recreated-fifo"
+REPLACED_FIFO="$FIFO_TREE/replaced-fifo"
+mkfifo -- "$KEPT_FIFO"
+chmod 600 "$KEPT_FIFO"
+mkfifo -- "$RECREATE_FIFO"
+chmod 640 "$RECREATE_FIFO"
+mkfifo -- "$REPLACED_FIFO"
+chmod 620 "$REPLACED_FIFO"
+run_fifo_mpz() {
+  HOME="$FIFO_HOME" XDG_CONFIG_HOME="$FIFO_CONFIG" \
+    XDG_STATE_HOME="$FIFO_STATE" XDG_DATA_HOME="$FIFO_DATA" \
+    XDG_CACHE_HOME="$FIFO_CACHE" "$MPZ" "$@" 2>&1
+}
+run_fifo_mpz snapshot --label specials >/dev/null 2>&1
+assert_eq 0 "$?" 'snapshot with FIFOs exits successfully'
+FIFO_SNAP_ID=$(ls "$FIFO_SNAPSHOTS" 2>/dev/null | head -1)
+assert_eq 'p 600' \
+  "$(awk -F'\t' -v d="$KEPT_FIFO" '$1 == "special" && $3 == d { print $4 " " $5 }' "$FIFO_SNAPSHOTS/$FIFO_SNAP_ID/manifest")" \
+  'the snapshot records a FIFO special entry with its type and mode'
+FIFO_SHOW=$(run_fifo_mpz restore show "$FIFO_SNAP_ID")
+assert_eq 0 "$?" 'restore show with special entries exits successfully'
+assert_contains "$FIFO_SHOW" 'special entries (captured: 3;' \
+  'restore show reports the special entry count'
+assert_contains "$FIFO_SHOW" \
+  "$KEPT_FIFO (fifo, mode 600; currently a fifo (already identical))" \
+  'restore show lists a captured FIFO as present'
+assert_contains "$FIFO_SHOW" \
+  "$FIFO_LINK -> $FIFO_OUTSIDE/keep (already identical)" \
+  'restore show lists captured symlinks alongside special entries'
+assert_contains "$FIFO_SHOW" 'captured: 1 files, 1 symlinks, 3 special entries' \
+  'restore show counts captured special entries per tree'
+rm -f -- "$RECREATE_FIFO"
+rm -f -- "$REPLACED_FIFO"
+printf 'not a fifo\n' >"$REPLACED_FIFO"
+POST_FIFO="$FIFO_TREE/post-fifo"
+mkfifo -- "$POST_FIFO"
+FIFO_SHOW2=$(run_fifo_mpz restore show "$FIFO_SNAP_ID")
+assert_contains "$FIFO_SHOW2" \
+  "$RECREATE_FIFO (fifo, mode 640; does not exist (will be recreated))" \
+  'restore show reports a deleted FIFO will be recreated'
+assert_contains "$FIFO_SHOW2" \
+  "$REPLACED_FIFO (fifo, mode 620; currently a regular file (will be recreated))" \
+  'restore show reports a wrong-type FIFO destination will be recreated'
+FIFO_RESTORE=$(run_fifo_mpz restore "$FIFO_SNAP_ID")
+assert_eq 0 "$?" 'restore with FIFOs exits successfully'
+if [[ -p "$KEPT_FIFO" ]]; then
+  pass 'restore preserves a pre-existing FIFO'
+else
+  fail 'restore preserves a pre-existing FIFO'
+fi
+assert_eq 600 "$(stat -c '%a' "$KEPT_FIFO")" \
+  'restoring preserves the mode of a pre-existing FIFO'
+if [[ -p "$RECREATE_FIFO" ]]; then
+  pass 'restore recreates a deleted FIFO'
+else
+  fail 'restore recreates a deleted FIFO'
+fi
+assert_eq 640 "$(stat -c '%a' "$RECREATE_FIFO")" \
+  'the recreated FIFO has its captured mode'
+if [[ -p "$REPLACED_FIFO" ]]; then
+  pass 'restore replaces a non-FIFO destination with the captured FIFO'
+else
+  fail 'restore replaces a non-FIFO destination with the captured FIFO'
+fi
+assert_eq 620 "$(stat -c '%a' "$REPLACED_FIFO")" \
+  'the replaced FIFO has its captured mode'
+if [[ "$FIFO_RESTORE" == *'removed'*'post-fifo'* ]]; then
+  pass 'the restore log names the pruned post-snapshot FIFO'
+else
+  fail 'the restore log names the pruned post-snapshot FIFO'
+fi
+assert_file_absent "$POST_FIFO" 'restore prunes a FIFO created after the snapshot'
+assert_file_contains "$FIFO_TREE/10-keep.zsh" 'FIFO_KEEP=1' \
+  'restore keeps a regular file alongside FIFOs'
+if [[ -L "$FIFO_LINK" && "$(readlink -- "$FIFO_LINK")" == "$FIFO_OUTSIDE/keep" ]]; then
+  pass 'restore preserves a symlink alongside FIFOs'
+else
+  fail 'restore preserves a symlink alongside FIFOs'
+fi
+
+# Steam 18: Unix sockets are captured as special entries, preserved when
+# present, pruned when created after the snapshot, and reported without failing
+# the restore when missing or replaced by another file type.
+SOCKET_HOME="$TEMP_ROOT/socket-home"
+SOCKET_CONFIG="$TEMP_ROOT/socket-xdg/config"
+SOCKET_STATE="$TEMP_ROOT/socket-xdg/state"
+SOCKET_DATA="$TEMP_ROOT/socket-xdg/data"
+SOCKET_CACHE="$TEMP_ROOT/socket-xdg/cache"
+SOCKET_SNAPSHOTS="$SOCKET_STATE/my-perfect-zsh/snapshots"
+SOCKET_TREE="$SOCKET_CONFIG/my-perfect-zsh/local.d"
+mkdir -p "$SOCKET_HOME" "$SOCKET_TREE" "$SOCKET_STATE/zsh" "$SOCKET_DATA"
+printf '# socket home\n' >"$SOCKET_HOME/.zshrc"
+printf 'typeset -g SOCKET_KEEP=1\n' >"$SOCKET_TREE/10-keep.zsh"
+run_socket_mpz() {
+  HOME="$SOCKET_HOME" XDG_CONFIG_HOME="$SOCKET_CONFIG" \
+    XDG_STATE_HOME="$SOCKET_STATE" XDG_DATA_HOME="$SOCKET_DATA" \
+    XDG_CACHE_HOME="$SOCKET_CACHE" "$MPZ" "$@" 2>&1
+}
+make_unix_socket() {
+  python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+try:
+    s.bind(sys.argv[1])
+finally:
+    s.close()' "$1"
+}
+if ! command -v python3 >/dev/null 2>&1; then
+  pass 'python3 unavailable; skipping Unix socket restore assertions'
+else
+  PRE_SOCKET="$SOCKET_TREE/pre-socket"
+  POST_SOCKET="$SOCKET_TREE/post-socket"
+  if ! make_unix_socket "$PRE_SOCKET" >/dev/null 2>&1 || [[ ! -S "$PRE_SOCKET" ]]; then
+    pass 'python3 could not bind a Unix socket; skipping Unix socket restore assertions'
+  else
+    run_socket_mpz snapshot --label sockets >/dev/null 2>&1
+    assert_eq 0 "$?" 'snapshot with a Unix socket exits successfully'
+    SOCKET_SNAP_ID=$(ls "$SOCKET_SNAPSHOTS" 2>/dev/null | head -1)
+    assert_eq 's' \
+      "$(awk -F'\t' -v d="$PRE_SOCKET" '$1 == "special" && $3 == d { print $4 }' "$SOCKET_SNAPSHOTS/$SOCKET_SNAP_ID/manifest")" \
+      'the snapshot records a Unix socket special entry'
+    SOCKET_SHOW=$(run_socket_mpz restore show "$SOCKET_SNAP_ID")
+    assert_contains "$SOCKET_SHOW" "$PRE_SOCKET (socket, mode " \
+      'restore show lists a captured Unix socket'
+    assert_contains "$SOCKET_SHOW" 'currently a socket' \
+      'restore show reports the current Unix socket state'
+    assert_contains "$SOCKET_SHOW" 'captured: 1 files, 0 symlinks, 1 special entries' \
+      'restore show counts a captured Unix socket'
+    make_unix_socket "$POST_SOCKET" >/dev/null 2>&1
+    assert_eq 0 "$?" 'creating a post-snapshot Unix socket exits successfully'
+    SOCKET_RESTORE=$(run_socket_mpz restore "$SOCKET_SNAP_ID")
+    assert_eq 0 "$?" 'restoring with Unix sockets exits successfully'
+    if [[ -S "$PRE_SOCKET" ]]; then
+      pass 'restore preserves a pre-existing Unix socket'
+    else
+      fail 'restore preserves a pre-existing Unix socket'
+    fi
+    if [[ ! -e "$POST_SOCKET" && ! -S "$POST_SOCKET" ]]; then
+      pass 'restore prunes a Unix socket created after the snapshot'
+    else
+      fail 'restore prunes a Unix socket created after the snapshot'
+    fi
+    rm -f -- "$PRE_SOCKET"
+    SOCKET_MISSING=$(run_socket_mpz restore "$SOCKET_SNAP_ID")
+    assert_eq 0 "$?" 'restoring a missing Unix socket does not fail the restore'
+    assert_contains "$SOCKET_MISSING" \
+      "cannot recreate special socket at $PRE_SOCKET" \
+      'restore warns when a captured Unix socket is missing'
+    assert_file_absent "$PRE_SOCKET" \
+      'restore leaves a missing Unix socket path absent'
+    printf 'user file at socket path\n' >"$PRE_SOCKET"
+    SOCKET_WRONG=$(run_socket_mpz restore "$SOCKET_SNAP_ID")
+    assert_eq 0 "$?" 'restoring over a wrong-type Unix socket destination does not fail'
+    assert_contains "$SOCKET_WRONG" \
+      "cannot recreate special socket at $PRE_SOCKET" \
+      'restore warns when a socket destination has the wrong type'
+    assert_eq 'user file at socket path' "$(<"$PRE_SOCKET")" \
+      'restore leaves a wrong-type socket destination untouched'
+  fi
+fi
+
+# Steam 19: an unsafe special manifest entry is refused during preflight,
+# before the pre-restore snapshot and before any live write.
+UNSAFE_HOME="$TEMP_ROOT/unsafe-special-home"
+UNSAFE_CONFIG="$TEMP_ROOT/unsafe-special-xdg/config"
+UNSAFE_STATE="$TEMP_ROOT/unsafe-special-xdg/state"
+UNSAFE_DATA="$TEMP_ROOT/unsafe-special-xdg/data"
+UNSAFE_CACHE="$TEMP_ROOT/unsafe-special-xdg/cache"
+UNSAFE_SNAPSHOTS="$UNSAFE_STATE/my-perfect-zsh/snapshots"
+UNSAFE_OUTSIDE="$TEMP_ROOT/unsafe-special-outside"
+mkdir -p "$UNSAFE_HOME" "$UNSAFE_CONFIG" "$UNSAFE_STATE" "$UNSAFE_DATA" \
+  "$UNSAFE_OUTSIDE"
+printf 'unsafe live marker\n' >"$UNSAFE_HOME/.zshrc"
+run_unsafe_mpz() {
+  HOME="$UNSAFE_HOME" XDG_CONFIG_HOME="$UNSAFE_CONFIG" \
+    XDG_STATE_HOME="$UNSAFE_STATE" XDG_DATA_HOME="$UNSAFE_DATA" \
+    XDG_CACHE_HOME="$UNSAFE_CACHE" "$MPZ" "$@" 2>&1
+}
+unsafe_special_case() {
+  local id="$1" rel="$2" dest="$3" type="$4" mode="$5" pattern="$6" label="$7"
+  local snap="$UNSAFE_SNAPSHOTS/$id" output rc
+  mkdir -p "$snap/files"
+  printf 'special\t%s\t%s\t%s\t%s\n' "$rel" "$dest" "$type" "$mode" >"$snap/manifest"
+  output=$(run_unsafe_mpz restore "$id" 2>&1)
+  rc=$?
+  assert_eq 1 "$rc" "$label is refused"
+  assert_contains "$output" "$pattern" "$label reports the preflight refusal"
+  assert_eq 'unsafe live marker' "$(<"$UNSAFE_HOME/.zshrc")" \
+    "$label leaves the live startup file unchanged"
+  assert_eq '' "$(find "$UNSAFE_SNAPSHOTS" -maxdepth 1 -name "*-auto-before-restore-of-$id" -print)" \
+    "$label fails before the pre-restore snapshot"
+  assert_file_absent "$dest" "$label writes no destination"
+}
+unsafe_special_case unsafe-rel '../escape-fifo' \
+  "$UNSAFE_CONFIG/my-perfect-zsh/bad-rel-fifo" p 600 \
+  'unsafe special name' 'an unsafe special rel path'
+unsafe_special_case unsafe-type 'local/bad-type-fifo' \
+  "$UNSAFE_CONFIG/my-perfect-zsh/bad-type-fifo" x 600 \
+  'invalid special type' 'an invalid special type'
+unsafe_special_case unsafe-mode 'local/bad-mode-fifo' \
+  "$UNSAFE_CONFIG/my-perfect-zsh/bad-mode-fifo" p 999 \
+  'invalid mode' 'an invalid special mode'
+unsafe_special_case unsafe-outside 'local/bad-outside-fifo' \
+  "$UNSAFE_OUTSIDE/bad-outside-fifo" p 600 \
+  'refusing to write outside the managed roots' \
+  'a special destination outside the managed roots'
+
 print -r -- "mpz: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

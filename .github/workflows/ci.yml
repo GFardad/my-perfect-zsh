@@ -58,6 +58,41 @@ jobs:
           fi
           exit "$status"
 
+  performance:
+    name: Scheduled performance report
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up
+        uses: ./.github/actions/setup
+      - name: Run startup benchmark (non-blocking)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/benchmark.log"
+          ./scripts/benchmark.sh 30 --ignore-load 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          {
+            echo '### Startup benchmark report'
+            echo
+            echo "- Trigger: \`${GITHUB_EVENT_NAME}\`"
+            echo "- Benchmark exit status: \`${status}\`"
+            echo '- Load caveat: `--ignore-load` was passed, so the measurement ran regardless of'
+            echo '  shared-runner load. Treat these timings as a trend signal, not a hard gate.'
+            echo
+            echo '```text'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( status != 0 )); then
+            echo "::warning::benchmark.sh exited with status $status (non-blocking scheduled report)"
+          fi
+          exit "$status"
+
   installer:
     name: Installer dry run
     runs-on: ubuntu-latest

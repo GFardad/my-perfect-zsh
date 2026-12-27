@@ -303,6 +303,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dput dpkg-dev gnupg
-      - name: Build and upload the source package
+      - name: Build and upload the source packages
         if: steps.gate.outputs.enabled == 'true'
-        run: ./packaging/debian/ppa
+        run: |
+          set -euo pipefail
+          for series in noble resolute; do
+            PPA_OUTPUT="dist/ppa-$series" PPA_DISTRIBUTION="$series" \
+              ./packaging/debian/ppa
+          done

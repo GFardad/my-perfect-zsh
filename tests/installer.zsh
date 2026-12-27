@@ -85,32 +85,50 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+typeset -g ALLOW_VERSION_DRIFT=0
+typeset -ga DRIFT_ARGS=()
+if [[ ${MPZ_TEST_ALLOW_VERSION_DRIFT:-} == 1 ]]; then
+  ALLOW_VERSION_DRIFT=1
+  DRIFT_ARGS=(--allow-version-drift)
+fi
+
+# Preserve the command's exit status while filtering only the expected
+# --allow-version-drift warnings from the combined output in opt-in mode.
+run_filtered() {
+  setopt localoptions pipefail
+  if ((ALLOW_VERSION_DRIFT)); then
+    "$@" 2>&1 | awk '!/^install: warning: (atuin|zoxide|fzf) [^[:space:]]+ differs from tested [^[:space:]]+$/'
+  else
+    "$@" 2>&1
+  fi
+}
+
 run_install() {
   local home="$1"
   local config="$2"
   shift 2
-  env -u ATUIN_CONFIG_DIR \
+  run_filtered env -u ATUIN_CONFIG_DIR \
     HOME="$home" \
     XDG_CONFIG_HOME="$config" \
     XDG_CACHE_HOME="$home/.cache" \
     XDG_STATE_HOME="$home/.local/state" \
     XDG_DATA_HOME="$home/.local/share" \
     ATUIN_HOME="$home/.local/share/atuin" \
-    "$ROOT/scripts/install" --no-deps "$@"
+    "$ROOT/scripts/install" --no-deps "${DRIFT_ARGS[@]}" "$@"
 }
 
 run_installer() {
   local home="$1"
   local config="$2"
   shift 2
-  env -u ATUIN_CONFIG_DIR \
+  run_filtered env -u ATUIN_CONFIG_DIR \
     HOME="$home" \
     XDG_CONFIG_HOME="$config" \
     XDG_CACHE_HOME="$home/.cache" \
     XDG_STATE_HOME="$home/.local/state" \
     XDG_DATA_HOME="$home/.local/share" \
     ATUIN_HOME="$home/.local/share/atuin" \
-    "$ROOT/scripts/installer" --no-system-deps --no-vendor --yes "$@"
+    "$ROOT/scripts/installer" --no-system-deps --no-vendor --yes "${DRIFT_ARGS[@]}" "$@"
 }
 
 # A headless run without --yes or an explicit migration must fail closed, not
@@ -224,7 +242,15 @@ EOF
   REPAIR_OUTPUT=$(run_install "$CASE_ROOT/home" "$CASE_ROOT/config" --no-link 2>&1)
   REPAIR_RC=$?
   assert_eq 0 "$REPAIR_RC" 'installer repairs a table-scoped Atuin history filter'
-  assert_not_contains "$REPAIR_OUTPUT" 'warning:' 'Atuin repair emits no warnings'
+  if [[ ${MPZ_TEST_ALLOW_VERSION_DRIFT:-} == 1 ]]; then
+    # Newer Atuin releases warn while reading the legacy table-scoped
+    # history_filter that this repair is about to remove.
+    REPAIR_OTHER_WARNINGS=$(print -r -- "$REPAIR_OUTPUT" | grep 'warning:' |
+      grep -v 'contains unrecognized settings: search\.history_filter' || true)
+    assert_eq '' "$REPAIR_OTHER_WARNINGS" 'Atuin repair emits no warnings'
+  else
+    assert_not_contains "$REPAIR_OUTPUT" 'warning:' 'Atuin repair emits no warnings'
+  fi
   assert_not_contains "$REPAIR_OUTPUT" 'error:' 'Atuin repair emits no errors'
   REPAIRED_FILTERS=$(ATUIN_CONFIG_DIR="$CASE_ROOT/config/atuin" atuin config get history_filter 2>/dev/null)
   assert_eq '' "$(atuin_tab_id "$CASE_ROOT/config/atuin")" \
@@ -297,12 +323,13 @@ EOF
   # An explicit Atuin configuration directory is the installer's active target.
   CASE_ROOT="$TEMP_ROOT/custom-atuin-dir"
   mkdir -p "$CASE_ROOT/home"
-  CUSTOM_OUTPUT=$(HOME="$CASE_ROOT/home" \
+  CUSTOM_OUTPUT=$(run_filtered env \
+    HOME="$CASE_ROOT/home" \
     XDG_CONFIG_HOME="$CASE_ROOT/config" \
     XDG_CACHE_HOME="$CASE_ROOT/home/.cache" \
     XDG_STATE_HOME="$CASE_ROOT/home/.local/state" \
     ATUIN_CONFIG_DIR="$CASE_ROOT/custom/atuin" \
-    "$ROOT/scripts/install" --no-deps --no-link 2>&1)
+    "$ROOT/scripts/install" --no-deps --no-link "${DRIFT_ARGS[@]}")
   CUSTOM_RC=$?
   assert_eq 0 "$CUSTOM_RC" 'installer accepts an explicit Atuin configuration directory'
   assert_not_contains "$CUSTOM_OUTPUT" 'install: error:' \

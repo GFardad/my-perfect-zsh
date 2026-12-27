@@ -263,7 +263,7 @@ create_snapshot() {
     printf 'file\t%s\t%s\t%s\t%s\n' "$rel" "$destpath" "$mode" "${sum%% *}" >> "$manifest"
   done < <(snapshot_files)
 
-  local tree_rel tree_dest found link_target
+  local tree_rel tree_dest found link_target special_type
   while IFS='|' read -r tree_rel tree_dest; do
     [[ -d "$tree_dest" ]] || continue
     mkdir -p "$dest/files/$tree_rel"
@@ -287,6 +287,28 @@ create_snapshot() {
       fi
       printf 'symlink\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$link_target" >> "$manifest"
     done < <(find -P "$tree_dest" -mindepth 1 -type l -print0 | sort -z)
+    # Record FIFOs, sockets, and device nodes without following them. They
+    # have no content to copy, but restore must know about them so pruning
+    # keeps them and FIFOs can be recreated.
+    while IFS= read -r -d '' found; do
+      rel="${found#"$tree_dest"/}"
+      if [[ -p "$found" ]]; then
+        special_type=p
+      elif [[ -S "$found" ]]; then
+        special_type=s
+      elif [[ -b "$found" ]]; then
+        special_type=b
+      elif [[ -c "$found" ]]; then
+        special_type=c
+      else
+        continue
+      fi
+      if ! mode=$(stat -c '%a' -- "$found"); then
+        warn "could not read the mode of $found"
+        continue
+      fi
+      printf 'special\t%s\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$special_type" "$mode" >> "$manifest"
+    done < <(find -P "$tree_dest" -mindepth 1 \( -type p -o -type s -o -type b -o -type c \) -print0 | sort -z)
     printf 'tree\t%s\t%s\n' "$tree_rel" "$tree_dest" >> "$manifest"
   done < <(snapshot_trees)
 
@@ -334,6 +356,12 @@ snapshot_symlink_entries() {
   local dir="$1"
   [[ -r "$dir/manifest" ]] || return 0
   awk -F'\t' '$1 == "symlink" { print $2 "\t" $3 "\t" $4 }' "$dir/manifest"
+}
+
+snapshot_special_entries() {
+  local dir="$1"
+  [[ -r "$dir/manifest" ]] || return 0
+  awk -F'\t' '$1 == "special" { print $2 "\t" $3 "\t" $4 "\t" $5 }' "$dir/manifest"
 }
 
 cmd_snapshot() {
@@ -402,10 +430,10 @@ cmd_restore_show() {
   while IFS=$'\t' read -r rel dest mode sum; do
     note=''
     if [[ -L "$dest" ]]; then
-      note=' (currently a symlink to '"$(readlink "$dest")"')'
+      note=' (currently a symlink to '"$(readlink -- "$dest" 2>/dev/null)"')'
     elif [[ -d "$dest" ]]; then
       note=' (currently a directory)'
-    elif [[ -e "$dest" ]]; then
+    elif [[ -f "$dest" ]]; then
       local actual=''
       if [[ ! -r "$dest" ]] || ! actual=$(sha256sum -- "$dest" 2>/dev/null); then
         note=' (unreadable)'
@@ -418,16 +446,93 @@ cmd_restore_show() {
         fi
       fi
       unset actual
+    elif [[ -e "$dest" ]]; then
+      note=' (currently a special file)'
     else
       note=' (does not exist yet)'
     fi
-    printf '  %s%s%s\n' "$dest" "$note"
+    printf '  %s%s\n' "$dest" "$note"
   done < <(snapshot_file_entries "$dir")
-  local tree_rel tree_dest count
-  printf '\nprunes (files created after this point are removed):\n'
+  local link_rel link_dest link_target current_target link_count
+  link_count=$(awk -F'\t' '$1 == "symlink" { n++ } END { print n + 0 }' "$dir/manifest")
+  if (( link_count )); then
+    printf '\nwould restore symlinks:\n'
+    while IFS=$'\t' read -r link_rel link_dest link_target; do
+      note=''
+      if [[ -L "$link_dest" ]]; then
+        current_target=$(readlink -- "$link_dest" 2>/dev/null) || current_target='?'
+        if [[ "$current_target" == "$link_target" ]]; then
+          note=' (already identical)'
+        else
+          note=' (currently a symlink to '"$current_target"')'
+        fi
+      elif [[ -d "$link_dest" ]]; then
+        note=' (currently a directory)'
+      elif [[ -f "$link_dest" ]]; then
+        note=' (currently a file)'
+      elif [[ -e "$link_dest" ]]; then
+        note=' (currently a special file)'
+      else
+        note=' (does not exist yet)'
+      fi
+      printf '  %s -> %s%s\n' "$link_dest" "$link_target" "$note"
+    done < <(snapshot_symlink_entries "$dir")
+  fi
+  local special_rel special_dest special_type special_mode special_name special_count
+  special_count=$(awk -F'\t' '$1 == "special" { n++ } END { print n + 0 }' "$dir/manifest")
+  if (( special_count )); then
+    printf '\nspecial entries (captured: %d; FIFOs are recreated, sockets and devices are preserved only):\n' "$special_count"
+    while IFS=$'\t' read -r special_rel special_dest special_type special_mode; do
+      case "$special_type" in
+        p) special_name='fifo' ;;
+        s) special_name='socket' ;;
+        b) special_name='block device' ;;
+        c) special_name='character device' ;;
+        *) special_name="$special_type" ;;
+      esac
+      if [[ -L "$special_dest" ]]; then
+        current_target=$(readlink -- "$special_dest" 2>/dev/null) || current_target='?'
+        note='currently a symlink to '"$current_target"
+      elif [[ -p "$special_dest" ]]; then
+        note='currently a fifo'
+      elif [[ -S "$special_dest" ]]; then
+        note='currently a socket'
+      elif [[ -b "$special_dest" ]]; then
+        note='currently a block device'
+      elif [[ -c "$special_dest" ]]; then
+        note='currently a character device'
+      elif [[ -d "$special_dest" ]]; then
+        note='currently a directory'
+      elif [[ -f "$special_dest" ]]; then
+        note='currently a regular file'
+      else
+        note='does not exist'
+      fi
+      if [[ "$special_type" == p ]]; then
+        if [[ ! -L "$special_dest" && -p "$special_dest" ]]; then
+          note="$note (already identical)"
+        else
+          note="$note (will be recreated)"
+        fi
+      else
+        note="$note (cannot be recreated if missing)"
+      fi
+      printf '  %s (%s, mode %s; %s)\n' "$special_dest" "$special_name" "$special_mode" "$note"
+    done < <(snapshot_special_entries "$dir")
+  fi
+  local tree_rel tree_dest file_count
+  printf '\nprunes (captured entries are kept; files created after this point are removed):\n'
   while IFS=$'\t' read -r tree_rel tree_dest; do
-    count=$(awk -F'\t' -v r="$tree_rel/" '$1 == "file" && index($2, r) == 1 { n++ } END { print n + 0 }' "$dir/manifest")
-    printf '  %s (%s files)\n' "$tree_dest" "$count"
+    IFS=$'\t' read -r file_count link_count special_count < <(awk -F'\t' -v r="$tree_rel/" '
+      index($2, r) == 1 {
+        if ($1 == "file") files++
+        else if ($1 == "symlink") links++
+        else if ($1 == "special") specials++
+      }
+      END { printf "%d\t%d\t%d\n", files + 0, links + 0, specials + 0 }
+    ' "$dir/manifest")
+    printf '  %s (captured: %d files, %d symlinks, %d special entries)\n' \
+      "$tree_dest" "$file_count" "$link_count" "$special_count"
   done < <(snapshot_tree_entries "$dir")
   printf '\n%s: restore %s applies it (after snapshotting the current state)\n' "$PROGRAM" "$dir:t"
 }
@@ -467,7 +572,7 @@ manifest_rel_is_safe() {
 # The snapshot store is untrusted input: validate the whole manifest before the
 # pre-restore snapshot or any live write, and fail closed on the first defect.
 preflight_snapshot() {
-  local dir="$1" rel dest mode sum actual stored
+  local dir="$1" rel dest mode sum actual stored special_type
   local tree_rel tree_dest
   [[ -r "$dir/manifest" ]] || die "cannot read the snapshot manifest for ${dir:t}"
 
@@ -489,6 +594,13 @@ preflight_snapshot() {
     path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
     [[ -n "$target" ]] || die "snapshot ${dir:t} has an empty symlink target for '$rel'"
   done < <(snapshot_symlink_entries "$dir")
+
+  while IFS=$'\t' read -r rel dest special_type mode; do
+    manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe special name '$rel'"
+    path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    [[ "$special_type" == [psbc] ]] || die "snapshot ${dir:t} has an invalid special type '$special_type' for '$rel'"
+    [[ "$mode" == [0-7][0-7][0-7] || "$mode" == [0-7][0-7][0-7][0-7] ]] || die "snapshot ${dir:t} has an invalid mode '$mode' for '$rel'"
+  done < <(snapshot_special_entries "$dir")
 
   while IFS=$'\t' read -r tree_rel tree_dest; do
     path_is_owned_tree "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
@@ -558,6 +670,54 @@ restore_by_id() {
     rmdir -- "$link_stage" || die "cannot clean up the staging directory for $dest; pre-restore state is in snapshot $guard"
   done < <(snapshot_symlink_entries "$dir")
 
+  # Recreate captured FIFOs atomically; sockets and device nodes cannot be
+  # recreated by an unprivileged restore, so preserve them when present and
+  # warn (without failing the restore) when they are missing or the wrong type.
+  local special_rel special_dest special_type special_mode special_stage
+  while IFS=$'\t' read -r special_rel special_dest special_type special_mode; do
+    case "$special_type" in
+      p)
+        if [[ ! -L "$special_dest" && -p "$special_dest" ]]; then
+          continue
+        fi
+        parent="${special_dest:h}"
+        mkdir -p -- "$parent" || die "cannot create $parent; pre-restore state is in snapshot $guard"
+        special_stage=$(mktemp -d "$parent/.mpz-restore.XXXXXX") || die "cannot create a staging directory in $parent; pre-restore state is in snapshot $guard"
+        if ! mkfifo -- "$special_stage/fifo"; then
+          rm -rf -- "$special_stage"
+          die "cannot stage the FIFO $special_dest; pre-restore state is in snapshot $guard"
+        fi
+        if ! chmod -- "$special_mode" "$special_stage/fifo"; then
+          rm -rf -- "$special_stage"
+          die "cannot set mode $special_mode on $special_dest; pre-restore state is in snapshot $guard"
+        fi
+        if ! mv -fT -- "$special_stage/fifo" "$special_dest"; then
+          rm -rf -- "$special_stage"
+          die "cannot write the FIFO $special_dest; pre-restore state is in snapshot $guard"
+        fi
+        rmdir -- "$special_stage" || die "cannot clean up the staging directory for $special_dest; pre-restore state is in snapshot $guard"
+        ;;
+      s)
+        if [[ ! -L "$special_dest" && -S "$special_dest" ]]; then
+          continue
+        fi
+        warn "cannot recreate special socket at $special_dest (mode $special_mode); leaving it untouched"
+        ;;
+      b)
+        if [[ ! -L "$special_dest" && -b "$special_dest" ]]; then
+          continue
+        fi
+        warn "cannot recreate special block device at $special_dest (mode $special_mode); leaving it untouched"
+        ;;
+      c)
+        if [[ ! -L "$special_dest" && -c "$special_dest" ]]; then
+          continue
+        fi
+        warn "cannot recreate special character device at $special_dest (mode $special_mode); leaving it untouched"
+        ;;
+    esac
+  done < <(snapshot_special_entries "$dir")
+
   # Prune entries the snapshot did not know about, so a revert is a real
   # revert.
   local tree_rel tree_dest found
@@ -572,6 +732,9 @@ restore_by_id() {
     while IFS=$'\t' read -r rel dest link_target; do
       [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
     done < <(snapshot_symlink_entries "$dir")
+    while IFS=$'\t' read -r rel dest special_type mode; do
+      [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
+    done < <(snapshot_special_entries "$dir")
     # Remove any non-directory entry the snapshot did not know about, including
     # symlinks, without following them.
     while IFS= read -r -d '' found; do

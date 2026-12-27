@@ -12,12 +12,12 @@ typeset -g PASSED=0
 typeset -g FAILED=0
 
 ok() {
-  (( PASSED++ ))
+  ((PASSED++))
   print -r -- "ok - $1"
 }
 
 fail() {
-  (( FAILED++ ))
+  ((FAILED++))
   print -u2 -- "not ok - $1"
 }
 
@@ -60,6 +60,30 @@ if ! zmodload zsh/zpty 2>/dev/null; then
   exit 1
 fi
 
+# Some hosts can load zsh/zpty but cannot allocate a pseudo-terminal without a
+# controlling TTY. Probe the ability directly and re-exec the suite once under
+# script(1) only when allocation actually fails.
+if ! zpty -b mpz_zpty_probe /bin/sh -c 'exit 0' 2>/dev/null; then
+  if [[ ${MPZ_ZPTY_REEXEC:-} == 1 ]]; then
+    fail 'zsh/zpty can allocate a pseudo-terminal'
+    print -u2 -- 'smart-tab: zpty still cannot allocate a pseudo-terminal under script(1); run from an interactive terminal or check pty support (/dev/ptmx)'
+    print -r -- "smart-tab: ${PASSED} passed, ${FAILED} failed"
+    exit 1
+  fi
+  if [[ -z ${commands[script]:-} ]]; then
+    fail 'zsh/zpty can allocate a pseudo-terminal'
+    print -u2 -- 'smart-tab: zpty cannot allocate a pseudo-terminal and script(1) is unavailable; install util-linux script(1) or run from an interactive terminal'
+    print -r -- "smart-tab: ${PASSED} passed, ${FAILED} failed"
+    exit 1
+  fi
+  typeset -g ZSH_BIN
+  ZSH_BIN=$(command -v zsh 2>/dev/null) || ZSH_BIN=/usr/bin/zsh
+  export MPZ_ZPTY_REEXEC=1
+  exec ${commands[script]} -qec \
+    "stty -onlcr 2>/dev/null; exec ${(q)ZSH_BIN} ${(q)0} ${(q)@}" /dev/null
+fi
+zpty -d mpz_zpty_probe 2>/dev/null || true
+
 TEMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mpz-smart-tab.XXXXXX") || exit 1
 zmodload zsh/system 2>/dev/null || true
 typeset -g MPZ_TEST_MAIN_PID=${sysparams[pid]:-$$}
@@ -80,11 +104,11 @@ LOG="$TEMP_ROOT/events.log"
 HARNESS="$TEMP_ROOT/harness.zsh"
 mkdir -p "$HOME_DIR" "$ZDOT" "$BIG_DIR"
 for i in {1..12}; do
-  : > "$BIG_DIR/file-$i"
+  : >"$BIG_DIR/file-$i"
 done
-: > "$WORK_DIR/alpha.txt"
+: >"$WORK_DIR/alpha.txt"
 
-cat > "$HARNESS" <<'EOF'
+cat >"$HARNESS" <<'EOF'
 _mpz_privacy_accept_line() {
   zle .accept-line
 }
@@ -237,12 +261,12 @@ FAST_BOOT="$FAST_ROOT/boot.zsh"
 FAST_HARNESS="$FAST_ROOT/harness.zsh"
 mkdir -p "$FAST_HOME" "$FAST_CONFIG/my-perfect-zsh" "$FAST_ZDOT" "$FAST_BIN" \
   "$FAST_WORK" "$FAST_ROOT/cache" "$FAST_ROOT/data" "$FAST_ROOT/state"
-: > "$FAST_WORK/file-a"
-: > "$FAST_WORK/file-b"
+: >"$FAST_WORK/file-a"
+: >"$FAST_WORK/file-b"
 ln -s "$ROOT/.zshrc" "$FAST_ZDOT/.zshrc"
 ln -s "$ROOT/.zshenv" "$FAST_ZDOT/.zshenv"
 
-cat > "$FAST_CONFIG/my-perfect-zsh/local.zsh" <<'EOF'
+cat >"$FAST_CONFIG/my-perfect-zsh/local.zsh" <<'EOF'
 typeset -g MPZ_FAST_STARTUP=1
 typeset -g MPZ_STARTUP_FASTFETCH=0
 typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(dir)
@@ -251,7 +275,7 @@ EOF
 # fzf-tab runs fzf with stdin tied to its candidate file. Exit without a choice
 # after printing a reliable marker to the terminal so the test does not depend
 # on host SSH completion data or real interactive fzf rendering.
-cat > "$FAST_BIN/fzf" <<'EOF'
+cat >"$FAST_BIN/fzf" <<'EOF'
 #!/bin/sh
 printf '%s\n' '__FAKE_FZF_CALLED__' >/dev/tty
 exit 1
@@ -262,12 +286,12 @@ chmod +x "$FAST_BIN/fzf"
 # Some coreutils builds block in a pty with no pending input, so this isolated
 # PATH provides a quiet shim that exits without reading the terminal.
 for _fast_dd in gdd dd; do
-  printf '%s\n' '#!/bin/sh' 'exit 1' > "$FAST_BIN/$_fast_dd"
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$FAST_BIN/$_fast_dd"
   chmod +x "$FAST_BIN/$_fast_dd"
 done
 unset _fast_dd
 
-cat > "$FAST_HARNESS" <<'EOF'
+cat >"$FAST_HARNESS" <<'EOF'
 _mpz_fast_tab_probe() {
   local _mpz_binding=$(bindkey '^I')
   print -r -- "probe|${BUFFER}|${CURSOR}|${_MPZ_SMART_TAB_PENDING:-0}|${_ftb_orig_widget:-none}|${_mpz_binding##* }|${MPZ_FAST_COMPLETION_READY:-0}|$(( $+functions[fzf-tab-complete] ))" >> "$MPZ_TEST_OUT"
@@ -277,7 +301,7 @@ zle -N _mpz_fast_tab_probe
 bindkey '^X^P' _mpz_fast_tab_probe
 EOF
 
-cat > "$FAST_BOOT" <<'EOF'
+cat >"$FAST_BOOT" <<'EOF'
 cd "$MPZ_TEST_WORK" || exit 1
 print -s 'cat file-old'
 source "$MPZ_TEST_HARNESS"
@@ -304,7 +328,7 @@ fast_read() {
   needle=${pattern#\*}
   needle=${needle%\*}
   local -i deadline=$((SECONDS + 15))
-  while (( SECONDS < deadline )); do
+  while ((SECONDS < deadline)); do
     chunk=''
     zpty -r mpz_fast_tab_test chunk || true
     FAST_OUTPUT+="$chunk"
@@ -357,4 +381,4 @@ zpty -w mpz_fast_tab_test 'exit'
 zpty -d mpz_fast_tab_test 2>/dev/null || true
 
 print -r -- "smart-tab: ${PASSED} passed, ${FAILED} failed"
-(( FAILED == 0 ))
+((FAILED == 0))

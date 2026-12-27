@@ -1076,7 +1076,28 @@ show_diff() {
   local old_file="$TEMP_DIR/managed-current"
   local new_file="$TEMP_DIR/managed-proposed"
   local old_label='/dev/null'
+  local new_label="$MANAGED_FILE (proposed)"
   local diff_status=0
+
+  if ! has_managed_value; then
+    if [[ ! -e "$MANAGED_FILE" ]]; then
+      log 'no changes; no managed file exists and no settings are managed'
+      return 0
+    fi
+    cp -- "$MANAGED_FILE" "$old_file" || \
+      die "could not read $MANAGED_FILE for the diff"
+    : >"$new_file"
+    if cmp -s -- "$old_file" "$new_file"; then
+      log "no changes to file contents; --apply would remove the empty $MANAGED_FILE"
+      return 0
+    fi
+    diff -u --label "$MANAGED_FILE (current)" --label '/dev/null' \
+      "$old_file" "$new_file" || diff_status=$?
+    if (( diff_status > 1 )); then
+      die 'could not produce the managed file diff'
+    fi
+    return 0
+  fi
 
   : >"$old_file"
   if [[ -r "$MANAGED_FILE" ]]; then
@@ -1091,7 +1112,7 @@ show_diff() {
     return 0
   fi
 
-  diff -u --label "$old_label" --label "$MANAGED_FILE (proposed)" \
+  diff -u --label "$old_label" --label "$new_label" \
     "$old_file" "$new_file" || diff_status=$?
   if (( diff_status > 1 )); then
     die 'could not produce the managed file diff'
