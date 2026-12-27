@@ -2,7 +2,7 @@
 
 **A fast, private, reversible Zsh configuration with pinned modules, a smart two-stage Tab, and zero network calls at startup.**
 
-[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Fast-startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html) · [Zsh benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html) · [Framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
+[Website](https://gfardad.github.io/my-perfect-zsh/) · [Quick start](#quick-start) · [Compare with Oh My Zsh](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html) · [Fast-startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html) · [Zsh benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html) · [Framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html) · [Design](docs/DESIGN.md) · [Releases](https://github.com/GFardad/my-perfect-zsh/releases) · [Verify releases](#verifying-releases) · [Discussions](https://github.com/GFardad/my-perfect-zsh/discussions) · [★ Star on GitHub](https://github.com/GFardad/my-perfect-zsh/stargazers)
 
 [![CI](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/ci.yml)
 [![Release](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml/badge.svg?style=flat-square)](https://github.com/GFardad/my-perfect-zsh/actions/workflows/release.yml)
@@ -32,7 +32,7 @@ initialization, and it keeps machine-specific policy outside the published core.
 - Powerlevel10k as the sole prompt; no Starship or Oh My Zsh runtime.
 - Local `vcs_info` status with no background gitstatus daemon or runtime download.
 - Atuin for fuzzy history, fzf for file/directory search, fzf-tab for completion.
-- zoxide for directory navigation and autosuggestions from local Zsh history.
+- zoxide for directory navigation, and zsh-autosuggestions driven by local Zsh history.
 - Lazy, retryable `thefuck`, archive extraction, Bun completion, and system information.
 - Bounded history with leading-whitespace suppression in Zsh (spaces and tabs)
   and the same policy in Atuin, including Atuin's preexec capture path.
@@ -79,7 +79,7 @@ existing configuration:
 |---|---|
 | `replace` | backs up `~/.zshrc`/`~/.zshenv` and relinks them to this repository |
 | `replace-plus-keys` (`replace + keybinds`) | the same, and migrates your `bindkey` lines into `local.d/10-migrated.zsh` |
-| `replace-plus-all` (`replace + keybinds + aliases`) | the same, and also migrates aliases, exports, and options |
+| `replace-plus-all` (`replace + keybinds + aliases/exports/options`) | the same, and also migrates aliases, exports, and options |
 | `keep` | installs everything except the startup files; your config is untouched |
 
 Backups of replaced startup files use preferred `~/.zshrc.pre-mpz` and
@@ -144,8 +144,12 @@ active configuration is replaced only after every privacy key and the exact
 including when a preferred backup path is a dangling symlink.
 
 Use `./scripts/install --no-link` to install dependencies without changing
-startup files. Use `./scripts/install --allow-version-drift` when using newer
-system packages.
+startup files. When the full installer attempts system package installation, it
+accepts distro-provided tool versions that differ from `deps.lock` by passing
+`--allow-version-drift` to `scripts/install`; `mpz check` and
+`./scripts/install --check` stay strict. If you install tools yourself (for
+example with `--no-system-deps`) and their versions differ from `deps.lock`,
+pass `--allow-version-drift` explicitly.
 
 ## Requirements
 
@@ -214,14 +218,38 @@ Clipboard backend detection runs lazily on first use and is cached for the
 session (zero startup cost): Wayland (`wl-copy`/`wl-paste`) is preferred when
 `WAYLAND_DISPLAY` is set, then X11/XWayland (`xclip`), then a copy-only OSC 52
 escape to the controlling terminal (for SSH or minimal environments), and
-finally a quiet no-op if no backend is available.
+finally a quiet no-op if no backend is available. This precedence is internal
+to the shell. OSC 52 is copy-only and requires terminal support, so without
+`wl-paste` or `xclip` (including some SSH and WSL2 setups) paste is a quiet
+no-op.
+
+### Terminal compatibility
+
+Terminal key handling decides whether a chord reaches ZLE; the bindings above
+are the shell side of that contract. Check your terminal's mappings before
+relying on a chord.
+
+| Terminal | Status | What to expect |
+|---|---|---|
+| kitty | Checked against kitty 0.51.1 and a config with `map ctrl+shift+c copy_to_clipboard` / `map ctrl+shift+v paste_from_clipboard` | kitty consumes `Ctrl-Shift-C`/`Ctrl-Shift-V` before ZLE. The default `Alt-Shift-C`/`V`, `Ctrl-Insert`, `Alt-Insert`, and `Ctrl-Shift-Insert` bindings are not kitty defaults, so start there. To forward `Ctrl-Shift-C`/`V`, follow `config/word-motion.zsh.example` and set the overrides below. |
+| xterm / `xterm-256color` | Automated PTY and ZLE key-dispatch tests run with `TERM=xterm-256color`; no interactive xterm terminal-mapping test | The shell bindings are exercised under this `TERM`. Whether `Ctrl-Shift` chords or `Shift-Insert` reach ZLE depends on your xterm translations; use the default chords or explicit overrides. |
+| WezTerm, Ghostty, Alacritty | Not available in the environment used for these checks — unverified | Expected to forward `Alt-Shift` chords and modified arrows, while `Ctrl-Shift` chords or `Shift-Insert` may be intercepted by default. Test before relying on them and use overrides if needed. |
 
 `Ctrl-Shift-C`, `Ctrl-Shift-V`, and `Shift-Insert` are not bound by default
-because terminals such as kitty intercept them before they reach ZLE. Set
-`MPZ_COPY_KEYS` / `MPZ_PASTE_KEYS` in a machine-local file if you want custom
-sequences (see `config/word-motion.zsh.example` for removing kitty's
-`ctrl+shift+c`/`v` mappings), `MPZ_CLIPBOARD=0` to disable only clipboard
-bindings, or `MPZ_WORD_MOTION=0` to fall back to Zsh's built-in word handling.
+because terminals such as kitty intercept them before they reach ZLE.
+`MPZ_COPY_KEYS` and `MPZ_PASTE_KEYS` replace the default sequence lists, so
+include every default sequence you want to keep. For example, to add
+`Ctrl-Shift-C`/`V` after forwarding them in kitty (see
+`config/word-motion.zsh.example` for the terminal-side forwarding):
+
+```zsh
+# ~/.config/my-perfect-zsh/local.d/10-word-motion.zsh
+typeset -ga MPZ_COPY_KEYS=('^[[99;6u' '\eC' '^[[67;4u' '^[[27;4;67~' '^[[2;5~' '^[[2\^')
+typeset -ga MPZ_PASTE_KEYS=('^[[118;6u' '\eV' '^[[86;4u' '^[[27;4;86~' '^[[2;6~' '^[[2;3~')
+```
+
+Set `MPZ_CLIPBOARD=0` to disable only clipboard bindings, or
+`MPZ_WORD_MOTION=0` to fall back to Zsh's built-in word handling.
 
 ## Architecture
 
@@ -345,7 +373,8 @@ The benchmark uses isolated XDG directories and a real login-interactive Zsh:
 ./scripts/benchmark.sh 30
 ```
 
-Measured on 2026-11-25 on an idle machine, 30 warm samples:
+The canonical idle reference run documented in [AUDIT.md](AUDIT.md), 30 warm
+samples:
 
 ```text
 cold:     224 ms   (budget 300 ms)
@@ -353,6 +382,11 @@ warm p50:  50 ms   (budget  60 ms)
 warm p95:  59 ms   (budget  80 ms)
 warm max:  63 ms
 ```
+
+This is a quiet reference run, not a universal constant. A loaded shared host
+records contention instead: the published comparison JSON from `v0.1.30`
+(14-core host, load about 20) measured 292 ms cold and 74 ms warm p50 for this
+configuration. Measure on your own hardware for a like-for-like number.
 
 A loaded machine measures contention, not startup, so the benchmark refuses to
 report when the one-minute load average exceeds twice the CPU count, and it
@@ -380,8 +414,11 @@ Set `MPZ_FAST_STARTUP=1` for a minimal startup critical path:
   (`--logo none --structure title:os:kernel:uptime:shell`); a full fastfetch
   is intentionally not used because it exceeds the startup budget.
 
-The full feature set remains the default. On the NVMe install path this mode
-measured 61–80 ms warm startup, with completion loading only when requested.
+The full feature set remains the default. On a separate NVMe install path this
+mode measured 61–80 ms warm startup, with completion loading only when
+requested. That environment differs from the 50 ms idle reference above, so the
+numbers are not directly comparable and the mode was not faster than the
+reference on that machine.
 
 ## Continuous integration and releases
 
@@ -453,6 +490,47 @@ duplicate Launchpad source upload. With no secrets configured, a release still
 completes: artifacts stay unsigned, and every gated step or job posts a notice
 and skips.
 
+## Verifying releases
+
+Release artifacts are signed when the release workflow's
+`RELEASE_GPG_PRIVATE_KEY` secret is configured; without it they publish
+unsigned and the workflow posts a notice. The current release, `v0.1.36`, is
+signed: its GitHub release includes `.sha256` checksums and `.asc` signatures
+for the source archive and the `.deb`. Mirroring, AUR publication, and PPA
+upload are credential-gated in the same way (see the secrets table above).
+
+The release signing key is:
+
+- Fingerprint: `09787C9C541B19343E755986B60EDCF3B17F5A4F`
+- Key ID: `B60EDCF3B17F5A4F`
+- UID: `Fardad Hamvar <fardad.hamvar.dev@gmail.com>`
+- Keyserver: `keyserver.ubuntu.com`
+
+Import it and confirm the fingerprint before trusting a signature:
+
+```sh
+gpg --keyserver keyserver.ubuntu.com --recv-keys 09787C9C541B19343E755986B60EDCF3B17F5A4F
+gpg --fingerprint B60EDCF3B17F5A4F
+```
+
+Verify the `v0.1.36` source archive, checksum, and signatures:
+
+```sh
+base=https://github.com/GFardad/my-perfect-zsh/releases/download/v0.1.36
+for f in my-perfect-zsh-v0.1.36.tar.gz my-perfect-zsh-v0.1.36.tar.gz.sha256 \
+         my-perfect-zsh-v0.1.36.tar.gz.asc my-perfect-zsh-v0.1.36.tar.gz.sha256.asc; do
+  curl -fsSLO "$base/$f"
+done
+sha256sum -c my-perfect-zsh-v0.1.36.tar.gz.sha256
+gpg --verify my-perfect-zsh-v0.1.36.tar.gz.sha256.asc my-perfect-zsh-v0.1.36.tar.gz.sha256
+gpg --verify my-perfect-zsh-v0.1.36.tar.gz.asc my-perfect-zsh-v0.1.36.tar.gz
+```
+
+The same pattern verifies the Debian package
+(`my-perfect-zsh_0.1.36-1_all.deb` with `.sha256` and `.asc` siblings). An
+`OK` from `sha256sum -c` plus a good signature from the fingerprint above
+confirms both integrity and origin.
+
 ## Distribution packages
 
 Release tags publish a Debian package on the GitHub release, publish the Ubuntu
@@ -465,17 +543,56 @@ checkout stays user-owned, so `mpz update`, restore points, and the installer
 keep working.
 
 ```sh
-yay -S my-perfect-zsh                # AUR
+# Arch Linux (AUR)
+yay -S my-perfect-zsh
+my-perfect-zsh
+exec zsh
+
+# Ubuntu PPA (noble / 24.04)
 sudo add-apt-repository ppa:gfardad/my-perfect-zsh
-sudo apt install my-perfect-zsh      # Ubuntu PPA
-nix run github:GFardad/my-perfect-zsh # Nix flake (pass installer options after --)
+sudo apt update
+sudo apt install my-perfect-zsh
+my-perfect-zsh
+exec zsh
 ```
 
-The Nix flake packages the same bootstrap launcher with Bash, coreutils, Git,
-and Zsh on its runtime PATH. On systems without a supported package manager,
-such as NixOS, install optional tools such as Atuin, zoxide, and fzf through
-your system configuration; the installer reports when it cannot manage system
-packages itself.
+Ubuntu 24.04 (`noble`) does not package `atuin`. Install optional tools with
+`sudo apt install zoxide fzf`; install Atuin from
+[upstream GitHub releases](https://github.com/atuinsh/atuin/releases) (tested
+18.24.8) and place the binary on `PATH`, or skip it. Without Atuin, My Perfect
+ZSH disables Atuin integrations cleanly and keeps its fzf history fallback. When the installer attempts system
+package installation, it accepts distro-provided Atuin, zoxide, and fzf versions
+through `--allow-version-drift`; `mpz check` and `scripts/install --check`
+remain strict against `deps.lock`.
+
+### NixOS quick start
+
+```sh
+nix run github:GFardad/my-perfect-zsh -- --no-system-deps
+exec zsh
+```
+
+Pass installer options after `--`. The flake packages the same bootstrap
+launcher with Bash, coreutils, Git, and Zsh on its runtime PATH. The installer
+has no NixOS package-manager backend and does not manage system packages, so
+`--no-system-deps` skips that step. Install Zsh, Git, and optional tools
+through your NixOS configuration, for example:
+
+```nix
+environment.systemPackages = with pkgs; [
+  zsh git atuin zoxide fzf bat eza fd ripgrep
+];
+```
+
+Set your user's login shell to Zsh (`users.users.<name>.shell = pkgs.zsh;`) if
+it is not already. Nixpkgs versions of Atuin, zoxide, and fzf may differ from
+`deps.lock`; pass `--allow-version-drift` to accept them or install the tested
+versions. `mpz check` stays strict.
+
+The flake outputs evaluate under `nix flake check --no-build
+--no-write-lock-file` on Nix 2.36.1 for `x86_64-linux` and `aarch64-linux`
+(verified with `--all-systems`). That validates evaluation, not a store build,
+and CI does not yet run a NixOS container smoke test.
 
 Maintainer packaging commands:
 
@@ -528,21 +645,42 @@ Using My Perfect ZSH in your dotfiles or terminal setup? Add the badge:
 [![Built with My Perfect ZSH](https://gfardad.github.io/my-perfect-zsh/assets/badge.svg)](https://gfardad.github.io/my-perfect-zsh/)
 ```
 
+## WSL2
+
+My Perfect ZSH runs inside a WSL2 distribution such as Ubuntu or Debian like a
+regular Linux system. Clone and install it from inside the distribution so the
+files live on the Linux filesystem rather than a mounted Windows drive:
+
+```sh
+sudo apt update
+sudo apt install zsh git curl
+git clone https://github.com/GFardad/my-perfect-zsh.git ~/my-perfect-zsh
+cd ~/my-perfect-zsh
+./scripts/installer --dry-run --yes
+./scripts/installer
+exec zsh
+```
+
+WSL2 is not covered by CI and is best-effort; run the `--dry-run` preview first.
+For the smoothest startup, keep the repository and your home directory under
+the WSL2 filesystem (for example `~/my-perfect-zsh`) instead of under
+`/mnt/c`, where file access is slower and Unix file permissions and line
+endings can cause surprises.
+
+Terminal key handling and clipboard integration still depend on the terminal
+host. Windows Terminal is a common choice, but `Ctrl-Shift` chords may be
+intercepted; test the bindings under
+[Word motion and clipboard](#word-motion-and-clipboard) and use
+`MPZ_COPY_KEYS`/`MPZ_PASTE_KEYS` overrides if needed. If neither
+`wl-copy`/`wl-paste` nor `xclip` is available under WSL, copy can fall back to
+OSC 52 only when the host terminal supports it, and paste has no fallback.
+
+If Windows programs are slow to start from the shell, or if startup feels
+sluggish, check whether the WSL2 `PATH` includes a large number of Windows
+directories. Trimming that list, or keeping the shell work inside the Linux
+filesystem, usually helps.
+
 ## License
 
 MIT. Vendored dependencies are installed separately and retain their own
 licenses.
-
-
-## WSL2
-
-My Perfect ZSH works inside a WSL2 distribution such as Ubuntu or Debian, in the same way as on a regular Linux system. Clone and install it from inside the distribution, so that the files live on the Linux filesystem rather than on a mounted Windows drive:
-
-```sh
-sudo apt install zsh git curl
-# then follow the quick start above
-```
-
-For the smoothest startup, keep the repository and your home directory under the WSL2 filesystem (for example `~/my-perfect-zsh`) instead of under `/mnt/c`, where file access is slower and Unix file permissions and line endings can cause surprises. Windows Terminal is a good host for the distribution, and it passes the key bindings through to Zsh.
-
-If Windows programs are slow to start from the shell, or if startup feels sluggish, check whether the WSL2 `PATH` includes a large number of Windows directories. Trimming that list, or keeping the shell work inside the Linux filesystem, usually helps.
