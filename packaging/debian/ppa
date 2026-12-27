@@ -87,7 +87,7 @@ Homepage: $PROJECT_URL
 
 Package: $PACKAGE
 Architecture: all
-Depends: bash, git, zsh
+Depends: bash, ca-certificates, git, zsh
 Suggests: atuin, zoxide, fzf
 Description: fast, private, reversible Zsh configuration installer
  Runs the tagged release installer after cloning it into the user's XDG data

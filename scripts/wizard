@@ -867,16 +867,17 @@ set_field_value() {
 # ---------------------------------------------------------------------------
 
 resolve_config_dir() {
-  if [[ -n "$CONFIG_DIR" ]]; then
-    return 0
+  if [[ -z "$CONFIG_DIR" ]]; then
+    if [[ -n "${MPZ_USER_CONFIG_DIR:-}" ]]; then
+      CONFIG_DIR="$MPZ_USER_CONFIG_DIR"
+    else
+      local base="${XDG_CONFIG_HOME:-${HOME:-}}"
+      [[ -n "$base" ]] || die 'no configuration directory: set --config, MPZ_USER_CONFIG_DIR, XDG_CONFIG_HOME, or HOME'
+      CONFIG_DIR="$base/my-perfect-zsh"
+    fi
   fi
-  if [[ -n "${MPZ_USER_CONFIG_DIR:-}" ]]; then
-    CONFIG_DIR="$MPZ_USER_CONFIG_DIR"
-    return 0
-  fi
-  local base="${XDG_CONFIG_HOME:-${HOME:-}}"
-  [[ -n "$base" ]] || die 'no configuration directory: set --config, MPZ_USER_CONFIG_DIR, XDG_CONFIG_HOME, or HOME'
-  CONFIG_DIR="$base/my-perfect-zsh"
+  LOCAL_DIR="$CONFIG_DIR/local.d"
+  MANAGED_FILE="$LOCAL_DIR/$MANAGED_NAME"
 }
 
 resolve_atuin_dir() {
@@ -884,17 +885,27 @@ resolve_atuin_dir() {
   ATUIN_FILE="$ATUIN_DIR/config.toml"
 }
 
+validate_atuin_target() {
+  if [[ -e "$ATUIN_DIR" || -L "$ATUIN_DIR" ]] && [[ ! -d "$ATUIN_DIR" ]]; then
+    die "$ATUIN_DIR is not a directory; refusing to configure Atuin"
+  fi
+  if [[ -L "$ATUIN_FILE" ]]; then
+    die "$ATUIN_FILE is a symlink; refusing to replace it"
+  fi
+  if [[ -e "$ATUIN_FILE" ]] && [[ ! -f "$ATUIN_FILE" ]]; then
+    die "$ATUIN_FILE is not a regular file; refusing to replace it"
+  fi
+}
+
 preflight() {
   if [[ -e "$CONFIG_DIR" || -L "$CONFIG_DIR" ]] && [[ ! -d "$CONFIG_DIR" ]]; then
     die "$CONFIG_DIR is not a directory; refusing to write machine-local configuration"
   fi
 
-  LOCAL_DIR="$CONFIG_DIR/local.d"
   if [[ -e "$LOCAL_DIR" || -L "$LOCAL_DIR" ]] && [[ ! -d "$LOCAL_DIR" ]]; then
     die "$LOCAL_DIR is not a directory; refusing to write machine-local configuration"
   fi
 
-  MANAGED_FILE="$LOCAL_DIR/$MANAGED_NAME"
   if [[ -L "$MANAGED_FILE" ]]; then
     die "$MANAGED_FILE is a symlink; refusing to replace it"
   fi
@@ -1037,13 +1048,6 @@ build_content() {
   done
 }
 
-display_quote() {
-  local text="$1"
-  text=${text//\\/\\\\}
-  text=${text//\"/\\\"}
-  printf '"%s"' "$text"
-}
-
 print_change_summary() {
   local index key before after
   log 'changes:'
@@ -1065,71 +1069,33 @@ print_change_summary() {
   done
 }
 
-# Unified before/after diff of the managed file. Lines are shown as quoted
-# literals so leading and trailing whitespace stays visible.
+# Unified before/after diff of the managed file. The diff is generated from the
+# exact bytes on disk and the exact bytes build_content prints, so it is a
+# valid unified diff that applies cleanly and matches what --apply writes.
 show_diff() {
-  local -a old=() new=()
-  local line index
+  local old_file="$TEMP_DIR/managed-current"
+  local new_file="$TEMP_DIR/managed-proposed"
+  local old_label='/dev/null'
+  local diff_status=0
 
+  : >"$old_file"
   if [[ -r "$MANAGED_FILE" ]]; then
-    while IFS= read -r line; do
-      old+=("$line")
-    done < "$MANAGED_FILE"
+    cp -- "$MANAGED_FILE" "$old_file" || \
+      die "could not read $MANAGED_FILE for the diff"
+    old_label="$MANAGED_FILE (current)"
   fi
-  while IFS= read -r line; do
-    new+=("$line")
-  done < <(build_content)
+  build_content >"$new_file" || die 'could not stage the proposed content for the diff'
 
-  local old_total=${#old[@]} new_total=${#new[@]}
-  local prefix=0 suffix=0
-
-  while (( prefix < old_total && prefix < new_total )); do
-    if [[ "${old[prefix]}" != "${new[prefix]}" ]]; then
-      break
-    fi
-    prefix=$((prefix + 1))
-  done
-  while (( suffix < old_total - prefix && suffix < new_total - prefix )); do
-    if [[ "${old[old_total - 1 - suffix]}" != "${new[new_total - 1 - suffix]}" ]]; then
-      break
-    fi
-    suffix=$((suffix + 1))
-  done
-
-  local removed=$(( old_total - prefix - suffix ))
-  local added=$(( new_total - prefix - suffix ))
-
-  if (( removed == 0 && added == 0 )); then
+  if cmp -s -- "$old_file" "$new_file"; then
     log 'no changes; the managed file already matches these settings'
     return 0
   fi
 
-  local current_label='(no managed file)'
-  if [[ -r "$MANAGED_FILE" ]]; then
-    current_label="$MANAGED_FILE"
+  diff -u --label "$old_label" --label "$MANAGED_FILE (proposed)" \
+    "$old_file" "$new_file" || diff_status=$?
+  if (( diff_status > 1 )); then
+    die 'could not produce the managed file diff'
   fi
-
-  local context_start=$(( prefix > 3 ? prefix - 3 : 0 ))
-  local context_end=$(( prefix + removed + 3 ))
-  (( context_end > old_total )) && context_end=$old_total
-  (( context_end < prefix + removed )) && context_end=$((prefix + removed))
-
-  printf -- '--- %s (current)\n' "$current_label"
-  printf -- '+++ %s (proposed)\n' "$MANAGED_FILE"
-  printf -- '@@ -%d,%d +%d,%d @@\n' "$((prefix + 1))" "$removed" "$((prefix + 1))" "$added"
-
-  for (( index = context_start; index < prefix; index++ )); do
-    printf -- '  %s\n' "$(display_quote "${old[index]}")"
-  done
-  for (( index = prefix; index < prefix + removed; index++ )); do
-    printf -- '-%s\n' "$(display_quote "${old[index]}")"
-  done
-  for (( index = prefix; index < prefix + added; index++ )); do
-    printf -- '+%s\n' "$(display_quote "${new[index]}")"
-  done
-  for (( index = prefix + removed; index < context_end; index++ )); do
-    printf -- '  %s\n' "$(display_quote "${old[index]}")"
-  done
 }
 
 show_current() {
@@ -1426,6 +1392,7 @@ prepare_atuin_candidate() {
   if ! command -v atuin >/dev/null 2>&1; then
     die 'atuin is required to manage Atuin settings'
   fi
+  validate_atuin_target
 
   ATUIN_WORK=$(mktemp -d "$TEMP_DIR/atuin.XXXXXX") || \
     die 'could not stage the Atuin configuration'
@@ -1480,15 +1447,7 @@ atuin_publish() {
   local backup
 
   [[ -n "$ATUIN_CANDIDATE" ]] || return 0
-  if [[ -e "$ATUIN_DIR" || -L "$ATUIN_DIR" ]] && [[ ! -d "$ATUIN_DIR" ]]; then
-    die "$ATUIN_DIR is not a directory; refusing to configure Atuin"
-  fi
-  if [[ -L "$ATUIN_FILE" ]]; then
-    die "$ATUIN_FILE is a symlink; refusing to replace it"
-  fi
-  if [[ -e "$ATUIN_FILE" ]] && [[ ! -f "$ATUIN_FILE" ]]; then
-    die "$ATUIN_FILE is not a regular file; refusing to replace it"
-  fi
+  validate_atuin_target
 
   mkdir -p "$ATUIN_DIR" || die "could not create $ATUIN_DIR"
   chmod 700 "$ATUIN_DIR"
@@ -1846,6 +1805,11 @@ load_state
 BASE_STATE=("${STATE[@]}")
 ATUIN_BASE_STATE=("${ATUIN_STATE[@]}")
 apply_requests
+# Refuse an unsafe Atuin target before any apply step can write the managed
+# Zsh file, so a failed Atuin publish never leaves a partial change behind.
+if atuin_changes; then
+  validate_atuin_target
+fi
 
 case "$MODE" in
   show) show_current ;;

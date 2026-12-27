@@ -107,7 +107,7 @@ PRINT_RC=$?
 AFTER=$(sha256sum <"$GENERATED")
 assert_eq 0 "$PRINT_RC" 'wizard preview succeeds'
 assert_eq "$BEFORE" "$AFTER" 'wizard preview leaves the managed file unchanged'
-assert_contains "$PRINT_OUTPUT" 'typeset -g HISTSIZE=4321"' 'wizard preview shows proposed changes'
+assert_contains "$PRINT_OUTPUT" '+typeset -g HISTSIZE=4321' 'wizard preview shows proposed changes'
 
 # Steam 3: invalid values fail closed and do not overwrite a managed file.
 INVALID_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
@@ -341,6 +341,66 @@ else
   pass 'Atuin wizard tests skipped (atuin not installed)'
 fi
 
+# Steam 10b: unsafe Atuin targets fail in preflight before the managed Zsh
+# file is written, so --apply never leaves a partial change behind.
+GUARD_CONFIG="$TEMP_ROOT/atuin-guard/my-perfect-zsh"
+mkdir -p "$GUARD_CONFIG/local.d"
+GUARD_MANAGED="$GUARD_CONFIG/local.d/50-wizard.zsh"
+
+ATUIN_LINK_DIR="$TEMP_ROOT/atuin-link"
+ATUIN_LINK_REAL="$TEMP_ROOT/atuin-link-real.toml"
+mkdir -p "$ATUIN_LINK_DIR"
+cp "$ROOT/config/atuin/config.toml" "$ATUIN_LINK_REAL"
+ln -s "$ATUIN_LINK_REAL" "$ATUIN_LINK_DIR/config.toml"
+ATUIN_LINK_BEFORE=$(sha256sum <"$ATUIN_LINK_REAL")
+ATUIN_LINK_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$GUARD_CONFIG" \
+  ATUIN_CONFIG_DIR="$ATUIN_LINK_DIR" \
+  "$ROOT/scripts/wizard" --config "$GUARD_CONFIG" --apply \
+  --set history_size=2468 --set atuin_search_mode=prefix 2>&1)
+ATUIN_LINK_RC=$?
+assert_eq 1 "$ATUIN_LINK_RC" 'wizard refuses a symlinked Atuin configuration'
+assert_contains "$ATUIN_LINK_OUTPUT" 'config.toml is a symlink' \
+  'wizard names the symlinked Atuin configuration'
+if [[ ! -e "$GUARD_MANAGED" ]]; then
+  pass 'wizard writes no managed file when the Atuin configuration is a symlink'
+else
+  fail 'wizard writes no managed file when the Atuin configuration is a symlink'
+fi
+assert_eq "$ATUIN_LINK_BEFORE" "$(sha256sum <"$ATUIN_LINK_REAL")" \
+  'wizard leaves a symlinked Atuin configuration untouched'
+
+ATUIN_DIR_FILE="$TEMP_ROOT/atuin-dir-file"
+printf 'not a directory\n' >"$ATUIN_DIR_FILE"
+ATUIN_DIR_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$GUARD_CONFIG" \
+  ATUIN_CONFIG_DIR="$ATUIN_DIR_FILE" \
+  "$ROOT/scripts/wizard" --config "$GUARD_CONFIG" --apply \
+  --set history_size=2468 --set atuin_search_mode=prefix 2>&1)
+ATUIN_DIR_RC=$?
+assert_eq 1 "$ATUIN_DIR_RC" 'wizard refuses a non-directory Atuin configuration directory'
+assert_contains "$ATUIN_DIR_OUTPUT" 'is not a directory; refusing to configure Atuin' \
+  'wizard names the non-directory Atuin configuration directory'
+if [[ ! -e "$GUARD_MANAGED" ]]; then
+  pass 'wizard writes no managed file when the Atuin configuration directory is unsafe'
+else
+  fail 'wizard writes no managed file when the Atuin configuration directory is unsafe'
+fi
+
+ATUIN_NONREG_DIR="$TEMP_ROOT/atuin-nonregular"
+mkdir -p "$ATUIN_NONREG_DIR/config.toml"
+ATUIN_NONREG_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$GUARD_CONFIG" \
+  ATUIN_CONFIG_DIR="$ATUIN_NONREG_DIR" \
+  "$ROOT/scripts/wizard" --config "$GUARD_CONFIG" --apply \
+  --set history_size=2468 --set atuin_search_mode=prefix 2>&1)
+ATUIN_NONREG_RC=$?
+assert_eq 1 "$ATUIN_NONREG_RC" 'wizard refuses a non-regular Atuin configuration file'
+assert_contains "$ATUIN_NONREG_OUTPUT" 'config.toml is not a regular file' \
+  'wizard names the non-regular Atuin configuration file'
+if [[ ! -e "$GUARD_MANAGED" ]]; then
+  pass 'wizard writes no managed file when the Atuin configuration file is not regular'
+else
+  fail 'wizard writes no managed file when the Atuin configuration file is not regular'
+fi
+
 # Steam 11: --show and the TUI name the p10k and Atuin sections.
 SHOW_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$CONFIG_DIR" \
   "$ROOT/scripts/wizard" --config "$CONFIG_DIR" --show 2>&1)
@@ -381,6 +441,65 @@ assert_contains "$WEIRD_SHOW" "history_file           $WEIRD_HISTORY" \
   'wizard reports the configured history file, not the validation history'
 assert_eq 'sentinel' "$(<"$WEIRD_HISTORY")" \
   'validation never reads or writes the configured history file'
+
+# Steam 13: preflight rejects a FIFO at the managed path before load_state can
+# open it, so the wizard refuses promptly instead of blocking on the file.
+FIFO_CONFIG="$TEMP_ROOT/fifo/my-perfect-zsh"
+mkdir -p "$FIFO_CONFIG/local.d"
+mkfifo "$FIFO_CONFIG/local.d/50-wizard.zsh"
+FIFO_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$FIFO_CONFIG" \
+  timeout 5 "$ROOT/scripts/wizard" --config "$FIFO_CONFIG" --show 2>&1)
+FIFO_RC=$?
+assert_eq 1 "$FIFO_RC" 'wizard refuses a FIFO managed file instead of blocking'
+assert_contains "$FIFO_OUTPUT" 'is not a regular file' \
+  'wizard names the non-regular managed file'
+
+# Steam 14: the preview is a valid unified diff that applies cleanly and matches
+# the file --apply writes byte for byte.
+DIFF_CONFIG="$TEMP_ROOT/diff/my-perfect-zsh"
+mkdir -p "$DIFF_CONFIG/local.d"
+DIFF_INITIAL=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$DIFF_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$DIFF_CONFIG" --apply \
+  --set history_size=1000 \
+  --set autosuggest_highlight=fg=9 \
+  --set history_save=500 \
+  --set prompt_left_elements=os_icon,dir \
+  --set prompt_right_elements=status,time 2>&1)
+DIFF_INITIAL_RC=$?
+assert_eq 0 "$DIFF_INITIAL_RC" 'wizard prepares a managed file for the diff check'
+DIFF_MANAGED="$DIFF_CONFIG/local.d/50-wizard.zsh"
+DIFF_PREVIEW=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$DIFF_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$DIFF_CONFIG" --print \
+  --set history_size=2000 2>&1)
+DIFF_PREVIEW_RC=$?
+assert_eq 0 "$DIFF_PREVIEW_RC" 'wizard previews a managed file change'
+printf '%s\n' "$DIFF_PREVIEW" | awk '
+  /^--- / { inside = 1 }
+  inside && /^wizard: / { inside = 0 }
+  inside { print }
+' >"$TEMP_ROOT/preview.patch"
+cp -- "$DIFF_MANAGED" "$TEMP_ROOT/preview-copy.zsh"
+if patch --dry-run --silent "$TEMP_ROOT/preview-copy.zsh" \
+  <"$TEMP_ROOT/preview.patch"; then
+  pass 'wizard preview diff applies cleanly with patch'
+else
+  fail 'wizard preview diff applies cleanly with patch'
+fi
+if patch --silent -o "$TEMP_ROOT/preview-patched.zsh" "$TEMP_ROOT/preview-copy.zsh" \
+  <"$TEMP_ROOT/preview.patch" >/dev/null 2>&1; then
+  pass 'wizard preview diff materializes the proposed file'
+else
+  fail 'wizard preview diff materializes the proposed file'
+fi
+HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$DIFF_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$DIFF_CONFIG" --apply \
+  --set history_size=2000 >/dev/null 2>&1
+if [[ -f "$TEMP_ROOT/preview-patched.zsh" ]] &&
+  cmp -s -- "$TEMP_ROOT/preview-patched.zsh" "$DIFF_MANAGED"; then
+  pass 'wizard preview diff matches the applied managed file byte for byte'
+else
+  fail 'wizard preview diff matches the applied managed file byte for byte'
+fi
 
 print -r -- "wizard: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

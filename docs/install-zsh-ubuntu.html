@@ -16,6 +16,15 @@
   <meta property="og:description" content="PPA and source install steps, migration choices, verification, and rollback for My Perfect ZSH on Ubuntu.">
   <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html">
   <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta property="og:image:alt" content="My Perfect ZSH: pinned modules, one owner for every key, smart Tab, 50 ms startup, zero network calls.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="My Perfect ZSH">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Install a fast, private Zsh setup on Ubuntu">
+  <meta name="twitter:description" content="PPA and source install steps, migration choices, verification, and rollback for My Perfect ZSH on Ubuntu.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -38,7 +47,9 @@
           "mainEntity": [
             {"@type": "Question", "name": "Does the Ubuntu package overwrite my existing .zshrc?", "acceptedAnswer": {"@type": "Answer", "text": "No. The installer asks how to handle existing startup files and backs up anything it replaces. Use --migration keep to install without touching them, and --dry-run to preview."}},
             {"@type": "Question", "name": "What is the difference between the PPA package and cloning the repo?", "acceptedAnswer": {"@type": "Answer", "text": "The PPA installs a bootstrap launcher that clones the matching tagged release into $XDG_DATA_HOME/my-perfect-zsh and runs its installer. Cloning the repo gives you the checkout directly."}},
-            {"@type": "Question", "name": "How do I undo an installation?", "acceptedAnswer": {"@type": "Answer", "text": "Use mpz snapshot and mpz restore to roll back configuration changes, and mpz uninstall to restore the startup files the repository replaced."}}
+            {"@type": "Question", "name": "How do I undo an installation?", "acceptedAnswer": {"@type": "Answer", "text": "Use mpz snapshot and mpz restore to roll back configuration changes, and mpz uninstall to restore the startup files the repository replaced."}},
+            {"@type": "Question", "name": "Why is Atuin not installed by the apt command?", "acceptedAnswer": {"@type": "Answer", "text": "Ubuntu 24.04 (noble) does not package atuin. The optional-tools apt command installs only zoxide and fzf. Install Atuin from upstream GitHub releases (tested 18.24.8) if you want it, or skip it; My Perfect ZSH disables Atuin integrations cleanly and keeps the fzf history fallback."}},
+            {"@type": "Question", "name": "Can I install My Perfect ZSH on WSL2?", "acceptedAnswer": {"@type": "Answer", "text": "It runs inside a WSL2 Ubuntu or Debian distribution like regular Linux, but WSL2 is not covered by CI and is best-effort. Preview the installer with my-perfect-zsh --dry-run and keep the repository and home files on the Linux filesystem (for example under ~ instead of /mnt/c) for reliable permissions and speed."}}
           ]
         }
       ]
@@ -60,7 +71,7 @@
         <a href="oh-my-zsh-alternative.html">Compare</a>
         <a href="fast-zsh-startup.html">Deep dive</a>
         <a href="zsh-benchmark.html">Benchmark</a>
-        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star on GitHub</a>
       </nav>
     </div>
   </header>
@@ -87,7 +98,8 @@ sudo apt install my-perfect-zsh
 my-perfect-zsh
 exec zsh</code></pre>
           <p>Install recommended optional tools first if you want the complete history and navigation experience; missing tools disable their integrations cleanly instead of breaking startup:</p>
-          <pre class="command-code"><code>sudo apt install atuin zoxide fzf</code></pre>
+          <pre class="command-code"><code>sudo apt install zoxide fzf</code></pre>
+          <p>Ubuntu 24.04 (<code>noble</code>) does not package <code>atuin</code>. Optional Atuin can be installed from <a href="https://github.com/atuinsh/atuin/releases">upstream GitHub releases</a> (tested 18.24.8) or skipped; without it, My Perfect ZSH disables Atuin integrations cleanly and keeps its fzf history fallback.</p>
           <p>Preview the installer without changing anything, or install while leaving existing startup files untouched:</p>
           <pre class="command-code"><code>my-perfect-zsh --dry-run --yes
 my-perfect-zsh --migration keep</code></pre>
@@ -109,7 +121,7 @@ exec zsh</code></pre>
           <h2>Verify the installation</h2>
           <pre class="command-code"><code>mpz status
 mpz check
-~/.local/share/my-perfect-zsh/scripts/benchmark.sh 30</code></pre>
+${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh/scripts/benchmark.sh 30</code></pre>
           <p>Startup makes zero network calls and evaluates no downloaded shell code. Run the benchmark on a quiet machine to see your own cold and warm numbers. Compare them with the <a href="zsh-benchmark.html">published benchmark</a> and read the <a href="fast-zsh-startup.html">startup deep dive</a> for the design behind them.</p>
 
           <h2>Rollback</h2>
@@ -134,8 +146,16 @@ mpz uninstall</code></pre>
               <h3>How do I undo an installation?</h3>
               <p>Use <code>mpz snapshot</code> / <code>mpz restore</code> for configuration changes and <code>mpz uninstall</code> to restore startup files replaced by the repository.</p>
             </article>
+            <article class="faq-item">
+              <h3>Why is Atuin not installed by the apt command?</h3>
+              <p>Ubuntu 24.04 (<code>noble</code>) does not package <code>atuin</code>. The optional-tools apt command installs only <code>zoxide</code> and <code>fzf</code>. Install Atuin from <a href="https://github.com/atuinsh/atuin/releases">upstream GitHub releases</a> (tested 18.24.8) if you want it, or skip it; My Perfect ZSH disables Atuin integrations cleanly and keeps the fzf history fallback.</p>
+            </article>
+            <article class="faq-item">
+              <h3>Can I install My Perfect ZSH on WSL2?</h3>
+              <p>It runs inside a WSL2 Ubuntu or Debian distribution like regular Linux, but WSL2 is not covered by CI and is best-effort. Preview the installer with <code>my-perfect-zsh --dry-run</code> and keep the repository and home files on the Linux filesystem (for example under <code>~/</code> instead of <code>/mnt/c</code>) for reliable permissions and speed.</p>
+            </article>
           </div>
-          <p>Signed tarball and <code>.deb</code> releases are also available on <a href="https://github.com/GFardad/my-perfect-zsh/releases">GitHub Releases</a>. Read the <a href="install-zsh-arch.html">Arch Linux guide</a>, <a href="make-zsh-faster.html">make Zsh faster</a>, or <a href="zsh-smart-tab.html">smart two-stage Tab</a> next.</p>
+          <p>Tarball and <code>.deb</code> releases (signed when release credentials are configured) are also available on <a href="https://github.com/GFardad/my-perfect-zsh/releases">GitHub Releases</a>. Read the <a href="install-zsh-arch.html">Arch Linux guide</a>, <a href="make-zsh-faster.html">make Zsh faster</a>, or <a href="zsh-smart-tab.html">smart two-stage Tab</a> next.</p>
         </div>
       </div>
     </section>
@@ -145,7 +165,7 @@ mpz uninstall</code></pre>
         <h2>Try it in 60 seconds.</h2>
         <p>Install from the PPA or source, keep your old config backed up, and if it saves setup time, star the repository.</p>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star on GitHub</a>
           <a class="btn" href="zsh-benchmark.html">See benchmark</a>
           <a class="btn" href="fast-zsh-startup.html">Read deep dive</a>
         </div>

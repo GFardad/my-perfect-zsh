@@ -208,11 +208,14 @@ relax_powerlevel10k() {
 
 verify_powerlevel10k_read_only() {
   local destination="$1"
-  local directory
+  local directory mode
 
   for directory in "$destination" "$destination/internal" "$destination/gitstatus"; do
-    [[ ! -w "$directory" ]] || \
+    mode=$(stat -c '%a' "$directory" 2>/dev/null) || \
+      die "$directory is missing or cannot be inspected; Powerlevel10k must be published read-only (run the installer)"
+    if (( (8#$mode & 8#222) != 0 )); then
       die "$directory is writable; Powerlevel10k could compile files into vendor/ (run the installer)"
+    fi
   done
 }
 
@@ -408,6 +411,7 @@ configure_atuin() {
   local resolved_update_check=''
   local resolved_secrets_filter=''
   local resolved_search_mode=''
+  local created_config=0
 
   if [[ -e "$config_dir" || -L "$config_dir" ]] && [[ ! -d "$config_dir" ]]; then
     die "$config_dir is not a directory; refusing to configure Atuin"
@@ -418,13 +422,8 @@ configure_atuin() {
   chmod 700 "$config_dir"
 
   if [[ ! -f "$config_file" ]]; then
-    cp "$ROOT/config/atuin/config.toml" "$config_file"
-    chmod 600 "$config_file"
-    log 'created privacy-safe Atuin configuration'
-    return 0
-  fi
-
-  if [[ -L "$config_file.pre-mpz" ]]; then
+    created_config=1
+  elif [[ -L "$config_file.pre-mpz" ]]; then
     local atuin_backup
     atuin_backup=$(mktemp "$config_file.pre-mpz.$(date +%Y%m%d-%H%M%S).XXXXXX")
     cp -p -- "$config_file" "$atuin_backup"
@@ -432,10 +431,20 @@ configure_atuin() {
     cp -p -- "$config_file" "$config_file.pre-mpz"
   fi
 
-  # Apply every change to an isolated copy first. The active configuration is
-  # replaced only after Atuin can parse and resolve the rewritten file.
+  # Apply every change, including a fresh configuration seeded from the
+  # template, to an isolated copy first. The active configuration is replaced
+  # only after Atuin can parse and resolve the candidate.
   working_dir=$(mktemp -d "$config_dir/.rewrite.XXXXXX")
-  cp -p -- "$config_file" "$working_dir/config.toml"
+  if (( created_config )); then
+    if ! cp -- "$ROOT/config/atuin/config.toml" "$working_dir/config.toml"; then
+      rm -rf -- "$working_dir"
+      die 'failed to seed the Atuin configuration candidate'
+    fi
+  elif ! cp -p -- "$config_file" "$working_dir/config.toml"; then
+    rm -rf -- "$working_dir"
+    die 'failed to copy the Atuin configuration for validation'
+  fi
+  chmod 600 "$working_dir/config.toml"
 
   if ! ATUIN_CONFIG_DIR="$working_dir" atuin config set auto_sync false; then
     rm -rf -- "$working_dir"
@@ -575,9 +584,22 @@ configure_atuin() {
     die 'rewritten Atuin configuration does not satisfy the privacy policy'
   fi
 
+  # config check arrived after the pinned Atuin release; when available,
+  # require the candidate to pass before publishing it.
+  if ATUIN_CONFIG_DIR="$working_dir" atuin config check --help >/dev/null 2>&1; then
+    if ! ATUIN_CONFIG_DIR="$working_dir" atuin config check >/dev/null 2>&1; then
+      rm -rf -- "$working_dir"
+      die 'Atuin rejected the candidate configuration'
+    fi
+  fi
+
   mv -f -- "$working_dir/config.toml" "$config_file"
   rm -rf -- "$working_dir"
-  log 'updated Atuin privacy settings'
+  if (( created_config )); then
+    log 'created privacy-safe Atuin configuration'
+  else
+    log 'updated Atuin privacy settings'
+  fi
 }
 
 preflight_regular_or_absent() {

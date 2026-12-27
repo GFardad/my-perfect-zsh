@@ -318,6 +318,69 @@ EOF
     fail 'installer does not create a second default Atuin configuration'
   fi
 
+  # A missing active configuration is seeded from the template through the same
+  # isolated validation before it is published.
+  CASE_ROOT="$TEMP_ROOT/fresh-atuin-config"
+  mkdir -p "$CASE_ROOT/home"
+  FRESH_ATUIN_OUTPUT=$(run_install "$CASE_ROOT/home" "$CASE_ROOT/config" --no-link 2>&1)
+  FRESH_ATUIN_RC=$?
+  assert_eq 0 "$FRESH_ATUIN_RC" 'installer creates a missing Atuin configuration'
+  assert_contains "$FRESH_ATUIN_OUTPUT" 'created privacy-safe Atuin configuration' \
+    'fresh Atuin configuration reports creation'
+  assert_eq 600 "$(stat -c '%a' "$CASE_ROOT/config/atuin/config.toml")" \
+    'fresh Atuin configuration has mode 600'
+  assert_eq false "$(ATUIN_CONFIG_DIR="$CASE_ROOT/config/atuin" atuin config get auto_sync 2>/dev/null)" \
+    'fresh Atuin configuration disables automatic sync'
+  assert_eq true "$(ATUIN_CONFIG_DIR="$CASE_ROOT/config/atuin" atuin config get secrets_filter 2>/dev/null)" \
+    'fresh Atuin configuration enables secret filtering'
+  assert_eq '' "$(atuin_tab_id "$CASE_ROOT/config/atuin")" \
+    'fresh Atuin configuration excludes leading whitespace'
+  if [[ -z "$(find "$CASE_ROOT/config/atuin" -maxdepth 1 -type d -name '.rewrite.*' -print -quit)" ]]; then
+    pass 'fresh Atuin configuration removes its isolated working directory'
+  else
+    fail 'fresh Atuin configuration removes its isolated working directory'
+  fi
+
+  # A missing configuration whose isolated candidate fails validation must not
+  # publish an active config. The wrapper delegates to the real binary and only
+  # forces a privacy-key mismatch to exercise the validation path.
+  CASE_ROOT="$TEMP_ROOT/invalid-fresh-atuin"
+  mkdir -p "$CASE_ROOT/home" "$CASE_ROOT/bin"
+  REAL_ATUIN=$(command -v atuin)
+  cat >"$CASE_ROOT/bin/atuin" <<EOF
+#!/bin/sh
+if [ "\$1" = config ] && [ "\$2" = get ] && [ "\$3" = auto_sync ]; then
+  printf 'true\n'
+  exit 0
+fi
+exec "$REAL_ATUIN" "\$@"
+EOF
+  chmod +x "$CASE_ROOT/bin/atuin"
+  INVALID_FRESH_OUTPUT=$(PATH="$CASE_ROOT/bin:$PATH" \
+    HOME="$CASE_ROOT/home" \
+    XDG_CONFIG_HOME="$CASE_ROOT/config" \
+    XDG_CACHE_HOME="$CASE_ROOT/home/.cache" \
+    XDG_STATE_HOME="$CASE_ROOT/home/.local/state" \
+    XDG_DATA_HOME="$CASE_ROOT/home/.local/share" \
+    ATUIN_HOME="$CASE_ROOT/home/.local/share/atuin" \
+    env -u ATUIN_CONFIG_DIR \
+    "$ROOT/scripts/install" --no-deps --no-link --allow-version-drift 2>&1)
+  INVALID_FRESH_RC=$?
+  assert_eq 1 "$INVALID_FRESH_RC" \
+    'installer rejects an invalid fresh Atuin configuration candidate'
+  assert_contains "$INVALID_FRESH_OUTPUT" 'does not satisfy the privacy policy' \
+    'invalid fresh Atuin candidate reports a privacy validation error'
+  if [[ ! -e "$CASE_ROOT/config/atuin/config.toml" ]]; then
+    pass 'invalid fresh Atuin candidate does not publish an active configuration'
+  else
+    fail 'invalid fresh Atuin candidate does not publish an active configuration'
+  fi
+  if [[ -z "$(find "$CASE_ROOT/config/atuin" -maxdepth 1 -type d -name '.rewrite.*' -print -quit)" ]]; then
+    pass 'invalid fresh Atuin candidate removes its isolated working directory'
+  else
+    fail 'invalid fresh Atuin candidate removes its isolated working directory'
+  fi
+
   # A failed isolated rewrite must leave the active Atuin configuration intact.
   CASE_ROOT="$TEMP_ROOT/invalid-candidate"
   mkdir -p "$CASE_ROOT/home" "$CASE_ROOT/config/atuin"
@@ -524,6 +587,19 @@ assert_eq "$P10K_COMMIT" \
   'fresh Powerlevel10k checkout is pinned'
 assert_eq 555 "$(stat -c '%a' "$CASE_ROOT/project/vendor/powerlevel10k")" \
   'fresh Powerlevel10k checkout is read-only after publish'
+CHECK_OUTPUT=$("$CASE_ROOT/project/scripts/install" --check 2>&1)
+CHECK_RC=$?
+assert_eq 0 "$CHECK_RC" 'installer --check accepts a read-only Powerlevel10k checkout'
+chmod 0755 "$CASE_ROOT/project/vendor/powerlevel10k/internal"
+WRITABLE_OUTPUT=$("$CASE_ROOT/project/scripts/install" --check 2>&1)
+WRITABLE_RC=$?
+assert_eq 1 "$WRITABLE_RC" \
+  'installer --check rejects a Powerlevel10k checkout with writable mode bits'
+assert_contains "$WRITABLE_OUTPUT" 'is writable' \
+  'writable Powerlevel10k mode reports a clear error'
+chmod 0555 "$CASE_ROOT/project/vendor/powerlevel10k/internal"
+RESTORED_CHECK_OUTPUT=$("$CASE_ROOT/project/scripts/install" --check 2>&1)
+assert_eq 0 "$?" 'installer --check accepts hardened Powerlevel10k after restoring modes'
 
 # Startup-file links are atomic, backed up, and reversible.
 CASE_ROOT="$TEMP_ROOT/links"

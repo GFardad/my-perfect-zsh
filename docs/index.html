@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My Perfect ZSH — a fast, private, reversible Zsh setup</title>
-  <meta name="description" content="A fast, private, reversible Zsh configuration with pinned modules, one owner for every key, 50 ms startup, and zero network calls at startup.">
+  <meta name="description" content="A fast, private, reversible Zsh setup: one owner for every reserved key, 50 ms warm p50 startup, pinned modules, smart Tab, and zero network calls.">
   <meta name="author" content="GFardad">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "SoftwareSourceCode",
       "name": "My Perfect ZSH",
-      "description": "A fast, private, reversible Zsh configuration with pinned modules, smart two-stage Tab, 50 ms startup, and zero network calls at startup.",
+      "description": "A fast, private, reversible Zsh configuration with pinned modules, smart two-stage Tab, 50 ms warm p50 reference startup, and zero network calls at startup.",
       "url": "https://gfardad.github.io/my-perfect-zsh/",
       "codeRepository": "https://github.com/GFardad/my-perfect-zsh",
       "license": "https://opensource.org/licenses/MIT",
@@ -31,7 +31,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="My Perfect ZSH">
-  <meta property="og:description" content="A fast, private, reversible Zsh configuration. Pinned modules, smart Tab, 50 ms startup, zero network at startup.">
+  <meta property="og:description" content="A fast, private, reversible Zsh configuration. Pinned modules, smart Tab, 50 ms warm p50 reference startup, zero network at startup.">
   <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/">
   <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -58,7 +58,7 @@
         <a href="fast-zsh-startup.html">Deep dive</a>
         <a href="zsh-benchmark.html">Benchmark</a>
         <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
-        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh/stargazers">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
           Star on GitHub
         </a>
@@ -84,11 +84,11 @@
         </div>
 
         <div>
-          <div class="terminal" aria-label="Interactive terminal preview">
+          <div class="terminal" role="region" aria-label="Interactive terminal preview">
             <div class="terminal-bar">
               <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
               <div class="terminal-title">~/projects/my-perfect-zsh — zsh</div>
-              <span class="terminal-badge">50 ms p50</span>
+              <span class="terminal-badge">50 ms warm p50</span>
             </div>
             <div class="terminal-tabs" role="tablist" aria-label="Terminal examples">
               <button type="button" role="tab" id="tab-smart" aria-controls="panel-smart" aria-selected="true" tabindex="0">Smart Tab</button>
@@ -96,7 +96,7 @@
               <button type="button" role="tab" id="tab-restore" aria-controls="panel-restore" aria-selected="false" tabindex="-1">Restore</button>
             </div>
             <div class="terminal-body">
-              <pre class="terminal-panel" id="panel-smart" role="tabpanel" aria-labelledby="tab-smart"><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git ch<span class="cursor"></span>
+              <pre class="terminal-panel" id="panel-smart" role="tabpanel" aria-labelledby="tab-smart" tabindex="0"><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git ch<span class="cursor"></span>
 
 <span class="dim">Tab 1 · history</span>
 <span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> git checkout main
@@ -106,14 +106,14 @@
 <span class="dim">            checkout · cherry-pick · cherry · ...</span>
 
 <span class="ok">✓ typed prefix restored · cursor preserved · completion opens</span></code></pre>
-              <pre class="terminal-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz status
+              <pre class="terminal-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" tabindex="0" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz status
 
 <span class="dim">repository</span>   main · pinned release
 <span class="dim">vendor</span>       pinned · exact commits
 <span class="dim">tools</span>        atuin 18.24.8 · zoxide 0.10.0 · fzf 0.75.0
 <span class="dim">startup</span>      <span class="ok">50 ms warm p50</span> · 0 network calls
 <span class="dim">restore</span>      snapshots ready · local overrides preserved</code></pre>
-              <pre class="terminal-panel" id="panel-restore" role="tabpanel" aria-labelledby="tab-restore" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz snapshot --label before-upgrade
+              <pre class="terminal-panel" id="panel-restore" role="tabpanel" aria-labelledby="tab-restore" tabindex="0" hidden><code><span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz snapshot --label before-upgrade
 <span class="ok">✓</span> snapshot created · .zshrc · .zshenv · history · Atuin config
 
 <span class="prompt-path">~/projects/my-perfect-zsh</span> <span class="arrow">❯</span> mpz restore latest
@@ -122,7 +122,7 @@
 <span class="ok">✓ every restore is itself reversible</span></code></pre>
             </div>
           </div>
-          <div class="hero-foot" aria-label="Runtime properties">
+          <div class="hero-foot" role="group" aria-label="Runtime properties">
             <span>zero startup network</span>
             <span>pinned dependencies</span>
             <span>reversible snapshots</span>
@@ -133,7 +133,7 @@
 
     <section class="metrics" aria-label="Key numbers">
       <div class="container metrics-grid">
-        <div class="metric"><strong>50 ms</strong><span>warm startup p50</span></div>
+        <div class="metric"><strong>50 ms</strong><span>warm startup p50 · reference run</span></div>
         <div class="metric"><strong>0</strong><span>network calls at startup</span></div>
         <div class="metric"><strong>100%</strong><span>pinned module commits</span></div>
         <div class="metric"><strong>MIT</strong><span>open source, Linux-first</span></div>
@@ -153,7 +153,7 @@
               One owner per key
             </h3>
             <p>The final keymap is the single enforcement point. Completion, prompt, history, and tab behavior are explicit modules — not accidental last-loaded wins.</p>
-            <div class="module-flow" aria-label="Module pipeline">
+            <div class="module-flow" role="group" aria-label="Module pipeline">
               <span>options</span><span>history</span><span>completion</span><span>history-ui</span><span>prompt</span><span>keys</span><span>syntax</span><span>word-motion</span>
             </div>
           </article>
@@ -247,7 +247,8 @@ mpz restore latest</div>
               <span class="arrow">❯</span>
               <input id="smart-demo-input" class="smart-demo-input" type="text" value="git ch" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="smart-demo-help">
             </div>
-            <div class="smart-demo-output" id="smart-demo-output" aria-live="polite"><span class="dim">Type a prefix, then activate Simulate Tab twice.</span></div>
+            <div class="smart-demo-output" id="smart-demo-output"><span class="dim">Type a prefix, then activate Simulate Tab twice.</span></div>
+            <span class="sr-only" id="smart-demo-status" role="status" aria-live="polite"></span>
           </div>
           <div class="smart-demo-actions">
             <button type="button" class="btn btn-primary btn-small" data-smart-demo-step>Simulate Tab</button>
@@ -262,35 +263,35 @@ mpz restore latest</div>
       <div class="container">
         <div class="section-head">
           <h2>Fast enough to forget it started.</h2>
-          <p>Measured on an isolated login-interactive Zsh with real dependencies and a 30-sample benchmark. No startup animation. No network access. No hidden child processes.</p>
+          <p>Measured in an isolated login-interactive Zsh with real dependencies. A 30-sample reference run on an idle machine, <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/AUDIT.md">documented in AUDIT.md</a> — no startup animation, no network access, no hidden child processes.</p>
         </div>
         <div class="perf-grid">
           <div class="perf-highlight">
             <div class="big">50<small>ms warm p50</small></div>
-            <p>Under the 60 ms warm budget, with cold start, p95, and maximum all within budget. A separate <code>MPZ_FAST_STARTUP=1</code> mode defers completion and heavy integrations even further.</p>
+            <p>From the 30-sample reference run: under the 60 ms warm p50 budget, with cold start, p95, and maximum all within budget. A separate <code>MPZ_FAST_STARTUP=1</code> mode defers completion and heavy integrations until first use.</p>
           </div>
-          <div class="bars" aria-label="Startup benchmark results compared with budgets">
+          <div class="bars" role="group" aria-label="Startup benchmark results compared with budgets">
             <div class="bar-row">
-              <div class="bar-meta"><span>cold start</span><span>249 ms / 300 ms budget</span></div>
-              <div class="bar-track"><div class="bar-fill" style="--w: 83%"></div></div>
+              <div class="bar-meta"><span>cold start</span><span>224 ms / 300 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 75%"></div></div>
               <small>Completion cache built from scratch</small>
             </div>
             <div class="bar-row">
               <div class="bar-meta"><span>warm p50</span><span>50 ms / 60 ms budget</span></div>
               <div class="bar-track"><div class="bar-fill" style="--w: 83%"></div></div>
-              <small>Median of 30 samples</small>
+              <small>Median of 30 warm samples</small>
             </div>
             <div class="bar-row">
-              <div class="bar-meta"><span>warm p95</span><span>54 ms / 80 ms budget</span></div>
-              <div class="bar-track"><div class="bar-fill" style="--w: 68%"></div></div>
+              <div class="bar-meta"><span>warm p95</span><span>59 ms / 80 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 74%"></div></div>
               <small>Tail latency</small>
             </div>
             <div class="bar-row">
-              <div class="bar-meta"><span>warm max</span><span>57 ms / 80 ms budget</span></div>
-              <div class="bar-track"><div class="bar-fill" style="--w: 71%"></div></div>
+              <div class="bar-meta"><span>warm max</span><span>63 ms / 80 ms budget</span></div>
+              <div class="bar-track"><div class="bar-fill" style="--w: 79%"></div></div>
               <small>Across 30 samples</small>
             </div>
-            <p class="perf-note">Measured at load 5.71 on a 14-core Linux host. The benchmark refuses loaded machines so numbers describe startup, not contention.</p>
+            <p class="perf-note">30-sample reference run on an idle reference machine, documented in <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/AUDIT.md">AUDIT.md</a>. The load gate warns when the one-minute load average exceeds the CPU core count and refuses to report above twice the core count. For the separate loaded comparison, see the <a href="zsh-benchmark.html">Zsh startup benchmark</a>.</p>
           </div>
         </div>
       </div>
@@ -314,7 +315,7 @@ mpz restore latest</div>
           <div class="command-card featured">
             <div class="command-head">
               <h3>Clone + installer</h3>
-              <button class="copy-btn" type="button" data-copy>Copy</button>
+              <button class="copy-btn" type="button" data-copy aria-label="Copy clone and installer commands">Copy</button>
             </div>
             <pre class="command-code"><code>git clone https://github.com/GFardad/my-perfect-zsh.git
 cd my-perfect-zsh
@@ -325,24 +326,38 @@ exec zsh</code></pre>
             <div class="command-card">
               <div class="command-head">
                 <h3>AUR</h3>
-                <button class="copy-btn" type="button" data-copy>Copy</button>
+                <button class="copy-btn" type="button" data-copy aria-label="Copy AUR install commands">Copy</button>
               </div>
-              <pre class="command-code"><code>yay -S my-perfect-zsh</code></pre>
+              <pre class="command-code"><code>yay -S my-perfect-zsh
+my-perfect-zsh
+exec zsh</code></pre>
             </div>
             <div class="command-card">
               <div class="command-head">
                 <h3>Ubuntu PPA</h3>
-                <button class="copy-btn" type="button" data-copy>Copy</button>
+                <button class="copy-btn" type="button" data-copy aria-label="Copy Ubuntu PPA install commands">Copy</button>
               </div>
               <pre class="command-code"><code>sudo add-apt-repository ppa:gfardad/my-perfect-zsh
-sudo apt install my-perfect-zsh</code></pre>
+sudo apt update
+sudo apt install my-perfect-zsh
+my-perfect-zsh
+exec zsh</code></pre>
+            </div>
+            <div class="command-card">
+              <div class="command-head">
+                <h3>Nix</h3>
+                <button class="copy-btn" type="button" data-copy aria-label="Copy Nix run commands">Copy</button>
+              </div>
+              <pre class="command-code"><code>nix run github:GFardad/my-perfect-zsh
+exec zsh</code></pre>
             </div>
           </div>
           <div class="callout">
             <strong>Try it without installing</strong>
             <p>Run <code>podman run --rm -it ghcr.io/gfardad/my-perfect-zsh</code> (or the same with <code>docker</code>), or <a href="https://codespaces.new/GFardad/my-perfect-zsh">open the repo in GitHub Codespaces</a>. The container is a disposable Debian 13 sandbox with the configuration installed.</p>
           </div>
-          <p class="perf-note">Signed tar.gz and <code>.deb</code> releases are also available on GitHub Releases.</p>
+          <p class="perf-note">Versioned tar.gz and <code>.deb</code> releases are also available on GitHub Releases.</p>
+          <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-copy-status></p>
         </div>
       </div>
     </section>
@@ -360,7 +375,7 @@ sudo apt install my-perfect-zsh</code></pre>
           </article>
           <article class="bento-card">
             <h3><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/><path d="M13 4l-2 16"/></svg></span>Developer ergonomics</h3>
-            <p>Hundreds of automated assertions cover ZLE key dispatch, PTY privacy, installer rollbacks, wizard validation, packaging, startup silence, and performance. Every release is signed, versioned, and mirrored.</p>
+            <p>Hundreds of automated assertions cover ZLE key dispatch, PTY privacy, installer rollbacks, wizard validation, packaging, startup silence, and performance. Every release is versioned and checksummed; artifacts are signed when release credentials are configured.</p>
           </article>
         </div>
       </div>
@@ -371,24 +386,24 @@ sudo apt install my-perfect-zsh</code></pre>
         <h2>Give your terminal a clean slate.</h2>
         <p>If My Perfect ZSH saves you from a bloated shell setup, star the repository and help other developers find it.</p>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh">
+          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh/stargazers">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z"/></svg>
             Star on GitHub
           </a>
           <a class="btn" href="#install">Install now</a>
           <a class="btn" href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Read the design</a>
         </div>
-        <div class="share-row" aria-label="Share My Perfect ZSH">
+        <nav class="share-row" aria-label="Share My Perfect ZSH">
           <span>Share</span>
-          <a href="https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2FGFardad%2Fmy-perfect-zsh&amp;t=Show+HN%3A+My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">Hacker News</a>
-          <a href="https://www.reddit.com/r/zsh/submit?url=https%3A%2F%2Fgithub.com%2FGFardad%2Fmy-perfect-zsh&amp;title=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">r/zsh</a>
-          <a href="https://www.reddit.com/r/commandline/submit?url=https%3A%2F%2Fgithub.com%2FGFardad%2Fmy-perfect-zsh&amp;title=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">r/commandline</a>
+          <a href="https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F&amp;t=Show+HN%3A+My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">Hacker News</a>
+          <a href="https://www.reddit.com/r/zsh/submit?url=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F&amp;title=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">r/zsh</a>
+          <a href="https://www.reddit.com/r/commandline/submit?url=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F&amp;title=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">r/commandline</a>
           <a href="https://twitter.com/intent/tweet?url=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F&amp;text=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup+with+pinned+modules%2C+smart+Tab%2C+and+zero+startup+network+calls." target="_blank" rel="noopener noreferrer">X</a>
           <a href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F" target="_blank" rel="noopener noreferrer">LinkedIn</a>
           <a href="https://bsky.app/intent/compose?text=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup%0Ahttps%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F" target="_blank" rel="noopener noreferrer">Bluesky</a>
           <a href="https://t.me/share/url?url=https%3A%2F%2Fgfardad.github.io%2Fmy-perfect-zsh%2F&amp;text=My+Perfect+ZSH+%E2%80%93+a+fast%2C+private%2C+reversible+Zsh+setup" target="_blank" rel="noopener noreferrer">Telegram</a>
-          <a href="https://github.com/GFardad/my-perfect-zsh/subscription" target="_blank" rel="noopener noreferrer">Watch releases</a>
-        </div>
+          <a href="https://github.com/GFardad/my-perfect-zsh/releases" target="_blank" rel="noopener noreferrer">Watch releases</a>
+        </nav>
       </div>
     </section>
 
@@ -420,6 +435,7 @@ sudo apt install my-perfect-zsh</code></pre>
       <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
       <div class="footer-links">
         <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
+        <a href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star</a>
         <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
         <a href="https://aur.archlinux.org/packages/my-perfect-zsh">AUR</a>
         <a href="https://launchpad.net/~gfardad/+archive/ubuntu/my-perfect-zsh">PPA</a>

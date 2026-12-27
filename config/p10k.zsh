@@ -1,7 +1,12 @@
 # Compact, portable Powerlevel10k configuration.
 # The repository owns one prompt; this file only declares its visible segments.
 
-unset -m '(POWERLEVEL9K_*|DEFAULT_USER)~POWERLEVEL9K_GITSTATUS_DIR'
+# `~` exclusions require EXTENDED_GLOB; scope the option so inherited prompt
+# globals are cleared without leaking shell options to the caller.
+() {
+  emulate -L zsh -o extended_glob
+  unset -m '(POWERLEVEL9K_*|DEFAULT_USER)~POWERLEVEL9K_GITSTATUS_DIR'
+}
 
 typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(
   os_icon

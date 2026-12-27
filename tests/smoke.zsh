@@ -304,6 +304,15 @@ for keymap in emacs viins vicmd; do
     print -r -- "binding|$keymap|$key_name|${binding##* }"
   done
 done
+zmodload zsh/zleparameter 2>/dev/null || true
+fzf_history_widget="${widgets[fzf-history-widget]-}"
+if [[ "$fzf_history_widget" == user:*fzf-history-widget ]]; then
+  print -r -- "widget|fzf_history|registered"
+elif [[ -z "$fzf_history_widget" ]]; then
+  print -r -- "widget|fzf_history|none"
+else
+  print -r -- "widget|fzf_history|$fzf_history_widget"
+fi
 print -r -- "function|atuin|$(( $+functions[_atuin_search] ))"
 print -r -- "function|zoxide|$(( $+functions[z] ))"
 print -r -- "function|lazy_fuck|$(( $+functions[fuck] ))"
@@ -400,8 +409,12 @@ assert_contains "$PROBE" 'function|bun|1' \
   'deferred Bun completion exists when Bun is discoverable'
 if ((HAVE_FZF)); then
   assert_contains "$PROBE" 'function|fzf_history|1' 'fzf history fallback function is available'
+  assert_contains "$PROBE" 'widget|fzf_history|registered' \
+    'fzf history fallback is registered as a ZLE widget'
 else
   assert_contains "$PROBE" 'function|fzf_history|0' 'fzf history fallback is absent without fzf'
+  assert_contains "$PROBE" 'widget|fzf_history|none' \
+    'fzf history fallback widget is absent without fzf'
 fi
 assert_contains "$PROBE" 'function|fzf_completion|0' 'fzf completion widget is absent'
 assert_contains "$PROBE" 'completion|mpz|_mpz' 'MPZ registers its own CLI completion'
@@ -418,6 +431,33 @@ assert_contains "$PROBE" 'local|prompt_marker|preserved' \
 assert_contains "$PROBE" 'local|left_prompt|dir' \
   'machine-local prompt elements remain authoritative'
 assert_not_contains "$PROBE" 'atuin-ai' 'Atuin AI is not bound'
+
+# Inherited prompt globals must be cleared by p10k.zsh without leaking the
+# EXTENDED_GLOB option it needs for `~` exclusions, while preserving the
+# gitstatus directory override.
+P10K_PROBE=$(/usr/bin/zsh -fc '
+  typeset -g POWERLEVEL9K_STALE_SETTING=stale
+  typeset -g DEFAULT_USER=stale-user
+  typeset -g POWERLEVEL9K_GITSTATUS_DIR=/keep/gitstatus
+  source "$1" || exit 1
+  print -r -- "stale=${POWERLEVEL9K_STALE_SETTING-unset}"
+  print -r -- "user=${DEFAULT_USER-unset}"
+  print -r -- "gitstatus=${POWERLEVEL9K_GITSTATUS_DIR-unset}"
+  print -r -- "elements=${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[*]}"
+  print -r -- "extended=${options[extendedglob]}"
+' zsh "$ROOT/config/p10k.zsh" 2>&1)
+P10K_PROBE_RC=$?
+assert_eq 0 "$P10K_PROBE_RC" 'p10k prompt config probe succeeds'
+assert_contains "$P10K_PROBE" 'stale=unset' \
+  'p10k prompt config clears inherited Powerlevel10k parameters'
+assert_contains "$P10K_PROBE" 'user=unset' \
+  'p10k prompt config clears inherited DEFAULT_USER'
+assert_contains "$P10K_PROBE" 'gitstatus=/keep/gitstatus' \
+  'p10k prompt config preserves POWERLEVEL9K_GITSTATUS_DIR'
+assert_contains "$P10K_PROBE" 'elements=os_icon dir vcs newline prompt_char' \
+  'p10k prompt config restores repository prompt elements'
+assert_contains "$P10K_PROBE" 'extended=off' \
+  'p10k prompt config localizes EXTENDED_GLOB'
 
 # Atuin's absence activates the fzf history fallback.
 mkdir -p "$TEMP_ROOT/no-atuin"
@@ -689,7 +729,7 @@ assert_contains "$WIZARD_SHOW" 'no managed file yet' 'wizard reports core defaul
 WIZARD_PREVIEW=$(HOME="$TEMP_ROOT/home" \
   "$ROOT/scripts/wizard" --config "$WIZARD_CONFIG" --print --set history_size=99 2>&1)
 assert_eq 0 "$?" 'wizard preview succeeds'
-assert_contains "$WIZARD_PREVIEW" 'typeset -g HISTSIZE=99"' 'wizard preview shows the proposed change'
+assert_contains "$WIZARD_PREVIEW" '+typeset -g HISTSIZE=99' 'wizard preview shows the proposed change'
 if [[ ! -e "$WIZARD_CONFIG/local.d/50-wizard.zsh" ]]; then
   pass 'wizard preview writes nothing'
 else

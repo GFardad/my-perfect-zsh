@@ -16,7 +16,7 @@
 # Migration choices:
 #   replace              back up ~/.zshrc and relink to this repository
 #   replace-plus-keys    also carry over ZLE bindkeys from the old config
-#   replace-plus-all     also carry over aliases, functions, and exports
+#   replace-plus-all     also carry over aliases, bindkeys, exports, and options
 #
 # shellcheck disable=SC2016
 
@@ -59,6 +59,8 @@ NON_INTERACTIVE=0
 MIGRATION=''
 INSTALL_SYSTEM_DEPS=1
 SKIP_VENDOR=0
+ALLOW_VERSION_DRIFT=0
+SYSTEM_PACKAGES_ATTEMPTED=0
 CONFIG_DIR="$XDG_CONFIG_HOME/my-perfect-zsh"
 
 # --- Output -----------------------------------------------------------------
@@ -104,16 +106,23 @@ startup files. Existing configuration is backed up before anything is replaced.
 
 Options:
   --migration MODE      how to treat an existing ~/.zshrc
-                          replace        back up and relink (default)
+                          replace        back up and relink (interactive default)
                           replace-plus-keys
                                         also migrate ZLE bindkeys
                           replace-plus-all
-                                        also migrate aliases, functions, exports
+                                        also migrate aliases, bindkeys, exports,
+                                        and options
                           keep           keep the current startup files, install
                                         everything else
+                        Without --yes, a non-interactive run requires an
+                        explicit MODE and fails closed instead of defaulting
+                        to replace.
   --no-system-deps      never invoke a package manager or sudo
   --no-vendor           do not fetch or verify vendored checkouts
-  --yes                 accept every prompt (non-interactive default: 'replace')
+  --allow-version-drift
+                        accept tool versions that differ from deps.lock
+  --yes                 accept every prompt; when --migration is omitted, the
+                        migration mode defaults to 'replace'
   --dry-run             print the plan; change nothing
   --config DIR          machine-local configuration directory; must match the
                           directory the runtime reads, derived from
@@ -140,6 +149,7 @@ while (($#)); do
     --migration=*) MIGRATION=${1#*=}; shift ;;
     --no-system-deps) INSTALL_SYSTEM_DEPS=0; shift ;;
     --no-vendor) SKIP_VENDOR=1; shift ;;
+    --allow-version-drift) ALLOW_VERSION_DRIFT=1; shift ;;
     --yes) ASSUME_YES=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --config)
@@ -179,7 +189,10 @@ typeset -g SUDO_CMD=''
 
 detect_distro() {
   local release='' name='' pretty=''
-  if [[ -r /etc/os-release ]]; then
+  if [[ -n "${MPZ_OS_RELEASE:-}" ]]; then
+    [[ -r "$MPZ_OS_RELEASE" ]] || die "cannot read os-release fixture: $MPZ_OS_RELEASE"
+    release="$MPZ_OS_RELEASE"
+  elif [[ -r /etc/os-release ]]; then
     release=/etc/os-release
   elif [[ -r /usr/lib/os-release ]]; then
     release=/usr/lib/os-release
@@ -332,7 +345,9 @@ system_package_plan() {
       packages+=(atuin zoxide fzf bat eza fd ripgrep thefuck curl)
       ;;
     apt)
-      packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
+      # atuin is not packaged for Ubuntu 24.04 (noble). The runtime integrates
+      # with atuin when it is present, so skip it here instead of failing apt.
+      packages+=(zoxide fzf bat eza fd-find ripgrep thefuck curl)
       ;;
     dnf)
       packages+=(atuin zoxide fzf bat eza fd-find ripgrep thefuck curl)
@@ -387,15 +402,59 @@ install_system_packages() {
 
   progress "installing system packages: ${packages[*]}"
   case "$PKG_MANAGER" in
-    pacman) "${prefix[@]}" "$command_name" -S --needed --noconfirm "${packages[@]}" ;;
-    apt)
-      "${prefix[@]}" apt-get update
-      "${prefix[@]}" apt-get install -y "${packages[@]}"
+    pacman)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" "$command_name" -S --needed --noconfirm "${packages[@]}"
       ;;
-    dnf) "${prefix[@]}" dnf install -y "${packages[@]}" ;;
-    zypper) "${prefix[@]}" zypper --non-interactive install -y --auto-agree-with-licenses "${packages[@]}" ;;
-    apk) "${prefix[@]}" apk add --no-cache "${packages[@]}" ;;
-    xbps) "${prefix[@]}" xbps-install -Sy "${packages[@]}" ;;
+    apt)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" apt-get update
+      # Distro repositories do not carry every tool on every release. Query
+      # availability first and install what exists rather than failing the
+      # whole transaction on one missing package name.
+      local -a available=()
+      local -a unavailable=()
+      local package
+      for package in "${packages[@]}"; do
+        # apt-cache is read-only and needs no root; avoiding sudo here keeps
+        # the availability probes from re-authenticating once per package.
+        if apt-cache show "$package" >/dev/null 2>&1; then
+          available+=("$package")
+        else
+          unavailable+=("$package")
+        fi
+      done
+      if (( ${#unavailable[@]} )); then
+        warn "skipping packages not available in apt: ${unavailable[*]}"
+      fi
+      if (( ${#available[@]} )); then
+        "${prefix[@]}" apt-get install -y "${available[@]}"
+      else
+        warn 'no requested packages are available in apt'
+      fi
+      ;;
+    dnf)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" dnf install -y "${packages[@]}"
+      ;;
+    zypper)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" zypper --non-interactive install -y --auto-agree-with-licenses "${packages[@]}"
+      ;;
+    apk)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" apk add --no-cache "${packages[@]}"
+      ;;
+    xbps)
+      SYSTEM_PACKAGES_ATTEMPTED=1
+      "${prefix[@]}" xbps-install -Sy "${packages[@]}"
+      ;;
+    *)
+      # No command was executed, so do not treat distro-provided versions as
+      # accepted; scripts/install keeps its strict version checks.
+      warn "no install command for package manager '$PKG_MANAGER'; install ${packages[*]} yourself"
+      return 0
+      ;;
   esac || warn "some packages could not be installed by $PKG_MANAGER"
 }
 
@@ -407,7 +466,7 @@ migration_label() {
   case "$MIGRATION" in
     replace) print 'replace (backup and relink)' ;;
     replace-plus-keys) print 'replace + keybinds' ;;
-    replace-plus-all) print 'replace + keybinds + aliases' ;;
+    replace-plus-all) print 'replace + keybinds + aliases/exports/options' ;;
     keep) print 'keep existing startup files' ;;
   esac
 }
@@ -440,13 +499,18 @@ typeset -gA STARTUP_BACKUPS=()
 # basename and the parent directory, and rejecting unknown paths is how it
 # refuses to restore something it did not install. Snapshotting happens before
 # any relinking so the backup captures the user's real configuration, not the
-# symlink this installer is about to create.
+# symlink this installer is about to create. A re-run finds startup symlinks
+# that already point at this repository; those are the installer's own links,
+# so they are neither backed up nor recorded as rollback targets.
 backup_startup_files() {
   (( DRY_RUN )) && return 0
   local name current backup
   for name in "${STARTUP_NAMES[@]}" .zprofile .zlogin .p10k.zsh; do
     current="$HOME/$name"
     [[ -e "$current" || -L "$current" ]] || continue
+    if [[ -L "$current" ]] && [[ "$(readlink -- "$current")" == "$ROOT/$name" ]]; then
+      continue
+    fi
     mkdir -p "$BACKUP_ROOT"
 
     # Files the rollback contract recognizes keep the .pre-mpz spelling so a
@@ -503,8 +567,7 @@ maybe_write_rollback_record() {
 # --- Carry-over extraction -------------------------------------------------
 # Extract the parts of an existing ~/.zshrc that the user wants to keep:
 #   keys    bindkey statements
-#   alias   alias and unalias statements
-#   all     anything function-like: aliases, functions, exports, setopts
+#   all     aliases, bindkeys, exports, and options (setopt/unsetopt)
 #
 # The result is written into a machine-local file that the runtime sources
 # automatically, so the migration never edits a published file.
@@ -537,7 +600,7 @@ write_carryover_options() {
         print -r -- '# keys (Ctrl-R/T, Alt-C, Tab, Up, ?, /) keep their new owners.'
         ;;
       replace-plus-all)
-        print -r -- '# Aliases, functions, exports, and options carried over from the'
+        print -r -- '# Aliases, bindkeys, exports, and options carried over from the'
         print -r -- '# previous configuration.'
         ;;
     esac
@@ -561,7 +624,7 @@ report_reserved_clashes() {
     sequence=$(bindkey_sequence "$line")
     [[ -n "$sequence" ]] || continue
     sequence=$(canonical_sequence "$sequence")
-    keymap=$(bindkey_target_keymap "$line")
+    keymap=$(bindkey_target_keymap "$line") || continue
     if is_reserved_in_keymap "$sequence" "$keymap"; then
       warn "your bindkey for '$sequence' in the $keymap keymap was not migrated: the published keymap owns that key"
     fi
@@ -747,14 +810,17 @@ migrate_lines() {
       if [[ "$line" =~ $pattern ]]; then
         # A bindkey for a sequence the published keymap owns would be
         # clobbered at runtime, so report it instead of writing a dead binding.
-        local sequence
+        local sequence keymap
         sequence=$(bindkey_sequence "$line")
         if [[ -n "$sequence" ]]; then
           sequence=$(canonical_sequence "$sequence")
-        fi
-        if [[ -n "$sequence" ]] && is_reserved_in_keymap "$sequence" "$(bindkey_target_keymap "$line")"; then
-          print -u2 -- "RESERVED|$sequence|$line"
-          break
+          # A keymap the published configuration does not touch (for example
+          # menuselect) has no reserved set; migrate its bindings unchanged.
+          keymap=$(bindkey_target_keymap "$line") || keymap=''
+          if [[ -n "$keymap" ]] && is_reserved_in_keymap "$sequence" "$keymap"; then
+            print -u2 -- "RESERVED|$sequence|$line"
+            break
+          fi
         fi
         print -r -- "$line"
         break
@@ -841,6 +907,7 @@ link_command() {
 # The machine-local wizard writes local.d/50-wizard.zsh. This installer only
 # offers to run it; the wizard itself owns validation and preview.
 run_configuration_wizard() {
+  (( DRY_RUN )) && return 0
   (( NON_INTERACTIVE )) && return 0
   if (( ASSUME_YES )); then
     info '--yes; skipping the interactive configuration wizard'
@@ -909,7 +976,7 @@ choose_migration() {
   printf '  How should the installer handle your current configuration?\n\n'
   printf '    1) Replace, keeping my setup recoverable        backup + relink\n'
   printf '    2) Replace, keeping my keybinds                backup + relink + migrate bindkey lines\n'
-  printf '    3) Replace, keeping keybinds and aliases       backup + relink + migrate aliases/functions/exports\n'
+  printf '    3) Replace, keeping bindkeys, aliases, exports, options  backup + relink + migrate aliases/bindkeys/exports/options\n'
   printf '    4) Keep my configuration untouched             install dependencies only\n\n'
 
   local choice='' invalid_attempts=0
@@ -1021,11 +1088,20 @@ main() {
     if (( DRY_RUN )); then
       info 'would run scripts/install'
     else
+      local -a install_args=()
+      if (( ALLOW_VERSION_DRIFT || SYSTEM_PACKAGES_ATTEMPTED )); then
+        install_args+=(--allow-version-drift)
+      fi
+      if (( SYSTEM_PACKAGES_ATTEMPTED )); then
+        info 'accepting distro-provided tool versions that differ from deps.lock (scripts/install --check stays strict)'
+      elif (( ALLOW_VERSION_DRIFT )); then
+        info 'accepting tool versions that differ from deps.lock (--allow-version-drift)'
+      fi
       if (( pass_link_to_install_script )); then
-        "$INSTALL_SCRIPT" || die 'scripts/install failed'
+        "$INSTALL_SCRIPT" "${install_args[@]}" || die 'scripts/install failed'
       else
         # keep mode must not replace the user's startup files.
-        "$INSTALL_SCRIPT" --no-link || die 'scripts/install failed'
+        "$INSTALL_SCRIPT" --no-link "${install_args[@]}" || die 'scripts/install failed'
       fi
     fi
     # scripts/install wrote its own rollback record; the installer does not

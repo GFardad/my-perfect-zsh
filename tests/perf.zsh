@@ -11,19 +11,37 @@ P50_BUDGET_MS=${MPZ_P50_BUDGET_MS:-60}
 P95_BUDGET_MS=${MPZ_P95_BUDGET_MS:-80}
 MPZ_PERF_TIMEOUT=${MPZ_PERF_TIMEOUT:-10}
 
+usage() {
+  print -u2 -- 'usage: benchmark.sh [ITERATIONS] [--ignore-load]'
+}
+
 IGNORE_LOAD=0
+ITERATIONS=
+ITERATIONS_SET=0
 while (($#)); do
   case "$1" in
     --ignore-load)
       IGNORE_LOAD=1
       shift
       ;;
+    -*)
+      print -u2 -- "perf: unknown option: $1"
+      usage
+      exit 2
+      ;;
     *)
-      break
+      if (( ITERATIONS_SET )); then
+        print -u2 -- "perf: unexpected extra argument: $1"
+        usage
+        exit 2
+      fi
+      ITERATIONS=$1
+      ITERATIONS_SET=1
+      shift
       ;;
   esac
 done
-ITERATIONS=${1:-30}
+ITERATIONS=${ITERATIONS:-30}
 
 if [[ "$ITERATIONS" != <-> ]] || (( ITERATIONS < 5 )); then
   print -u2 -- 'perf: iterations must be an integer of at least 5'
