@@ -442,7 +442,19 @@ assert_contains "$WEIRD_SHOW" "history_file           $WEIRD_HISTORY" \
 assert_eq 'sentinel' "$(<"$WEIRD_HISTORY")" \
   'validation never reads or writes the configured history file'
 
-# Steam 13: the preview is a valid unified diff that applies cleanly and matches
+# Steam 13: preflight rejects a FIFO at the managed path before load_state can
+# open it, so the wizard refuses promptly instead of blocking on the file.
+FIFO_CONFIG="$TEMP_ROOT/fifo/my-perfect-zsh"
+mkdir -p "$FIFO_CONFIG/local.d"
+mkfifo "$FIFO_CONFIG/local.d/50-wizard.zsh"
+FIFO_OUTPUT=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$FIFO_CONFIG" \
+  timeout 5 "$ROOT/scripts/wizard" --config "$FIFO_CONFIG" --show 2>&1)
+FIFO_RC=$?
+assert_eq 1 "$FIFO_RC" 'wizard refuses a FIFO managed file instead of blocking'
+assert_contains "$FIFO_OUTPUT" 'is not a regular file' \
+  'wizard names the non-regular managed file'
+
+# Steam 14: the preview is a valid unified diff that applies cleanly and matches
 # the file --apply writes byte for byte.
 DIFF_CONFIG="$TEMP_ROOT/diff/my-perfect-zsh"
 mkdir -p "$DIFF_CONFIG/local.d"

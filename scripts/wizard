@@ -912,12 +912,6 @@ preflight() {
   if [[ -e "$MANAGED_FILE" ]] && [[ ! -f "$MANAGED_FILE" ]]; then
     die "$MANAGED_FILE is not a regular file; refusing to replace it"
   fi
-
-  # Refuse an unsafe Atuin target before any apply step can write the managed
-  # Zsh file, so a failed Atuin publish never leaves a partial change behind.
-  if atuin_changes; then
-    validate_atuin_target
-  fi
 }
 
 # Validate every requested change before a single byte is written.
@@ -1806,11 +1800,16 @@ wizard_tui() {
 
 resolve_config_dir
 resolve_atuin_dir
+preflight
 load_state
 BASE_STATE=("${STATE[@]}")
 ATUIN_BASE_STATE=("${ATUIN_STATE[@]}")
 apply_requests
-preflight
+# Refuse an unsafe Atuin target before any apply step can write the managed
+# Zsh file, so a failed Atuin publish never leaves a partial change behind.
+if atuin_changes; then
+  validate_atuin_target
+fi
 
 case "$MODE" in
   show) show_current ;;
