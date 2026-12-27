@@ -46,6 +46,7 @@ initialization, and it keeps machine-specific policy outside the published core.
 - [Make Zsh startup faster](https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html)
 - [Smart two-stage Tab](https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html)
 - [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html) · [Framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html) · [Startup deep dive](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html)
+- [Customising your shell](CUSTOMISING.md) · [Support and FAQ](SUPPORT.md) · [Documentation style guide](docs/documentation-style-guide.md)
 
 ## Quick start
 
@@ -126,9 +127,16 @@ repository, in `$XDG_STATE_HOME/my-perfect-zsh/snapshots`, so deleting the clone
 keeps them.
 
 Each point is a directory with a manifest (the captured paths, their modes and
-checksums) and a copy of every file. A restore writes the captured content back
-and removes the files that were created after the snapshot, so it is a real
-revert rather than a partial one. Every restore first snapshots the state it
+checksums) and a copy of every regular file. Managed trees also record symlink
+targets and special entries (FIFOs, sockets, and device nodes) so pre-existing
+entries are not mistaken for post-snapshot additions. A restore writes captured
+files and symlinks back, recreates a missing or replaced FIFO with its captured
+mode, and keeps pre-existing sockets and device nodes when they are still
+present; because a socket or device node cannot be recreated safely, a missing
+or changed one is left untouched with a warning. The restore removes entries
+that were created after the snapshot, so it is a real revert rather than a
+partial one. `mpz restore show <id>` previews the files, symlinks, special
+entries, and per-tree entry counts. Every restore first snapshots the state it
 replaces, so a revert is itself reversible. The Atuin database is data rather
 than configuration, so it is captured only with `--with-atuin-db`.
 
@@ -448,7 +456,10 @@ minting another version; run the Release workflow from the Actions tab with
 `packaging/version head-tag` reuses that version: the run skips the bump and
 commit and just republishes the existing release. `ci.yml` still runs static
 checks, the full suite, and the installer dry run for every pull request, the
-weekly schedule, and manual dispatch.
+weekly schedule, and manual dispatch. The weekly and manual runs also include a
+non-blocking startup benchmark report written to the workflow step summary; it
+uses `--ignore-load` and reports the measured load alongside the numbers, so it
+is a regression signal rather than the canonical quiet reference run.
 
 CI installs the exact versions pinned in `deps.lock` (atuin 18.24.8, zoxide
 0.10.0, fzf 0.75.0) from their release archives, verifies each archive by
@@ -462,6 +473,20 @@ locally:
 ./tests/run --no-perf    # everything CI runs
 ```
 
+When host distro tools differ from `deps.lock`, strict checks fail by design.
+For contributor runs against distro packages, opt in to accepting drift; CI
+remains strict:
+
+```sh
+MPZ_TEST_ALLOW_VERSION_DRIFT=1 ./tests/run --no-perf
+```
+
+This forwards `--allow-version-drift` in the smoke and installer checks and
+filters only the expected tool-version drift warnings; vendor commits and all
+other checks stay strict. The PTY-backed completion and Smart Tab suites
+re-exec under `script` automatically when the invoking shell has no controlling
+terminal.
+
 The suite targets Linux: the smoke tests invoke `/usr/bin/zsh` directly, so the
 pipeline runs on Ubuntu runners rather than macOS.
 
@@ -474,7 +499,7 @@ skips instead of failing the run:
 | `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | `packaging/sign` signs every `dist/*` artifact and attaches the armored signature as `<artifact>.asc` | artifacts publish unsigned |
 | `AUR_SSH_KEY` | `packaging/aur-publish` pushes the refreshed `packaging/aur` files after a release from `main` or a dispatch without a tag | the AUR job skips, and tag republishing leaves the AUR unchanged |
 | `MIRROR_REMOTE` (optional `MIRROR_SSH_KEY`; SSH remotes require `MIRROR_SSH_KNOWN_HOSTS`) | the `mirror` job pushes the release tag and `main` to the remote with `packaging/mirror-push` | the mirror job skips |
-| `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds the native source package for the release version and uploads it with `packaging/debian/ppa` | the PPA job skips |
+| `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds and uploads the `3.0 (quilt)` source packages for Ubuntu `noble` and `resolute` with `packaging/debian/ppa` | the PPA job skips |
 
 `MIRROR_SSH_KNOWN_HOSTS` contains the public `known_hosts` line for the mirror
 host. SSH mirror remotes fail closed without it instead of accepting a host key
@@ -533,14 +558,17 @@ confirms both integrity and origin.
 
 ## Distribution packages
 
-Release tags publish a Debian package on the GitHub release, publish the Ubuntu
-source package to `ppa:gfardad/my-perfect-zsh` (`noble` by default), publish the
-AUR package `my-perfect-zsh`, and mirror the repository when configured. All
-packages install a bootstrap command rather than the configuration itself:
-`my-perfect-zsh` clones the matching tagged release into
+Release tags publish a Debian package on the GitHub release, publish Ubuntu
+source packages for `noble` (24.04) and `resolute` (26.04) to
+`ppa:gfardad/my-perfect-zsh`, publish the AUR package `my-perfect-zsh`, and
+mirror the repository when configured. All packages install a bootstrap
+command rather than the configuration itself: `my-perfect-zsh` clones the
+matching tagged release into
 `${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh` and runs its installer. The
 checkout stays user-owned, so `mpz update`, restore points, and the installer
-keep working.
+keep working. PPA source packages use the `-1ubuntu1` revision, which sorts
+after the matching GitHub `.deb` (`-1`) so `apt upgrade` moves a manually
+installed `.deb` onto PPA updates.
 
 ```sh
 # Arch Linux (AUR)
@@ -548,7 +576,7 @@ yay -S my-perfect-zsh
 my-perfect-zsh
 exec zsh
 
-# Ubuntu PPA (noble / 24.04)
+# Ubuntu PPA (noble / 24.04 and resolute / 26.04)
 sudo add-apt-repository ppa:gfardad/my-perfect-zsh
 sudo apt update
 sudo apt install my-perfect-zsh
@@ -591,8 +619,10 @@ versions. `mpz check` stays strict.
 
 The flake outputs evaluate under `nix flake check --no-build
 --no-write-lock-file` on Nix 2.36.1 for `x86_64-linux` and `aarch64-linux`
-(verified with `--all-systems`). That validates evaluation, not a store build,
-and CI does not yet run a NixOS container smoke test.
+(verified with `--all-systems`). CI also runs a real NixOS container smoke test
+with `nixos/nix:2.36.1`: it evaluates the flake, performs a full
+`nix build .#default`, checks the packaged launcher version, and runs the
+installer dry-run in a clean NixOS home with `--no-system-deps --no-vendor`.
 
 Maintainer packaging commands:
 
