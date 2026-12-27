@@ -1085,7 +1085,7 @@ footer {
   .nav {
     position: relative;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: 12px 12px;
     padding: 8px 0 0;
     min-height: 0;
   }
