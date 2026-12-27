@@ -326,5 +326,229 @@ assert_eq "$LIVE_MARKER" "$(<"$SANDBOX/.zshrc")" \
 run_mpz restore .. >/dev/null 2>&1
 assert_eq 1 "$?" 'restore rejects the .. traversal id'
 
+# Steam 9: `mpz update` refreshes dependencies without relinking startup
+# files: it passes --no-link while preserving drift and user options.
+UPDATE_ROOT="$TEMP_ROOT/update-root"
+UPDATE_HOME="$TEMP_ROOT/update-home"
+UPDATE_CONFIG="$TEMP_ROOT/update-xdg/config"
+UPDATE_STATE="$TEMP_ROOT/update-xdg/state"
+UPDATE_DATA="$TEMP_ROOT/update-xdg/data"
+UPDATE_ARGS_FILE="$TEMP_ROOT/update-args"
+mkdir -p "$UPDATE_ROOT/modules" "$UPDATE_ROOT/scripts" "$UPDATE_HOME" \
+  "$UPDATE_CONFIG" "$UPDATE_STATE" "$UPDATE_DATA"
+cp -- "$MPZ" "$UPDATE_ROOT/scripts/mpz"
+cat >"$UPDATE_ROOT/scripts/install" <<'EOF'
+#!/usr/bin/env zsh
+set -e
+print -r -- "$*" > "$STUB_ARGS_FILE"
+for arg in "$@"; do
+  if [[ "$arg" == --no-link ]]; then
+    exit 0
+  fi
+done
+# Emulate scripts/install relinking startup files when --no-link is absent.
+printf '# relinked by install\n' > "$HOME/.zshrc"
+EOF
+chmod +x "$UPDATE_ROOT/scripts/mpz" "$UPDATE_ROOT/scripts/install"
+printf 'regular zshrc\n' >"$UPDATE_HOME/.zshrc"
+UPDATE_OUTPUT=$(STUB_ARGS_FILE="$UPDATE_ARGS_FILE" HOME="$UPDATE_HOME" \
+  XDG_CONFIG_HOME="$UPDATE_CONFIG" XDG_STATE_HOME="$UPDATE_STATE" \
+  XDG_DATA_HOME="$UPDATE_DATA" XDG_CACHE_HOME="$TEMP_ROOT/update-xdg/cache" \
+  "$UPDATE_ROOT/scripts/mpz" update --allow-drift --no-deps 2>&1)
+assert_eq 0 "$?" 'mpz update exits successfully with the install stub'
+assert_contains "$(<"$UPDATE_ARGS_FILE")" '--no-link' \
+  'mpz update passes --no-link to scripts/install'
+assert_contains "$(<"$UPDATE_ARGS_FILE")" '--allow-version-drift' \
+  'mpz update preserves --allow-version-drift'
+assert_contains "$(<"$UPDATE_ARGS_FILE")" '--no-deps' \
+  'mpz update forwards user install options'
+assert_eq 'regular zshrc' "$(<"$UPDATE_HOME/.zshrc")" \
+  'mpz update leaves a regular startup file untouched'
+
+# Steam 10: `mpz status` must not claim tools match deps.lock when
+# scripts/install --check fails for a non-drift reason.
+STATUS_ROOT="$TEMP_ROOT/status-root"
+STATUS_HOME="$TEMP_ROOT/status-home"
+STATUS_CONFIG="$TEMP_ROOT/status-xdg/config"
+STATUS_STATE="$TEMP_ROOT/status-xdg/state"
+STATUS_DATA="$TEMP_ROOT/status-xdg/data"
+mkdir -p "$STATUS_ROOT/modules" "$STATUS_ROOT/scripts" "$STATUS_HOME" \
+  "$STATUS_CONFIG" "$STATUS_STATE" "$STATUS_DATA"
+cp -- "$MPZ" "$STATUS_ROOT/scripts/mpz"
+chmod +x "$STATUS_ROOT/scripts/mpz"
+cat >"$STATUS_ROOT/scripts/install" <<'EOF'
+#!/usr/bin/env zsh
+print -u2 -- 'install: error: vendor/powerlevel10k is writable; refusing to continue'
+exit 1
+EOF
+chmod +x "$STATUS_ROOT/scripts/install"
+STATUS_FAIL_OUTPUT=$(HOME="$STATUS_HOME" XDG_CONFIG_HOME="$STATUS_CONFIG" \
+  XDG_STATE_HOME="$STATUS_STATE" XDG_DATA_HOME="$STATUS_DATA" \
+  XDG_CACHE_HOME="$TEMP_ROOT/status-xdg/cache" \
+  "$STATUS_ROOT/scripts/mpz" status 2>&1)
+assert_eq 0 "$?" 'mpz status exits successfully when the check fails'
+assert_contains "$STATUS_FAIL_OUTPUT" 'check failed (exit 1)' \
+  'status reports a failed dependency check'
+assert_contains "$STATUS_FAIL_OUTPUT" 'powerlevel10k is writable' \
+  'status includes the check failure detail'
+if [[ "$STATUS_FAIL_OUTPUT" != *'match deps.lock'* ]]; then
+  pass 'status does not claim tools match deps.lock after a check failure'
+else
+  fail 'status does not claim tools match deps.lock after a check failure'
+fi
+cat >"$STATUS_ROOT/scripts/install" <<'EOF'
+#!/usr/bin/env zsh
+print -u2 -- 'install: error: atuin 18.29.0 differs from tested 18.24.8 (use --allow-version-drift)'
+exit 1
+EOF
+chmod +x "$STATUS_ROOT/scripts/install"
+STATUS_DRIFT_OUTPUT=$(HOME="$STATUS_HOME" XDG_CONFIG_HOME="$STATUS_CONFIG" \
+  XDG_STATE_HOME="$STATUS_STATE" XDG_DATA_HOME="$STATUS_DATA" \
+  XDG_CACHE_HOME="$TEMP_ROOT/status-xdg/cache" \
+  "$STATUS_ROOT/scripts/mpz" status 2>&1)
+assert_eq 0 "$?" 'mpz status exits successfully when tools drift'
+assert_contains "$STATUS_DRIFT_OUTPUT" '1 tool(s) differ from deps.lock' \
+  'status reports tool drift from the check output'
+
+# Steam 11: a symlinked startup file snapshots the target mode (not 0777), and
+# restoring replaces only the leaf symlink inside HOME even when it points at a
+# repository outside HOME.
+LEAF_HOME="$TEMP_ROOT/leaf-home"
+LEAF_CONFIG="$TEMP_ROOT/leaf-xdg/config"
+LEAF_STATE="$TEMP_ROOT/leaf-xdg/state"
+LEAF_DATA="$TEMP_ROOT/leaf-xdg/data"
+LEAF_CACHE="$TEMP_ROOT/leaf-xdg/cache"
+LEAF_SNAPSHOTS="$LEAF_STATE/my-perfect-zsh/snapshots"
+LEAF_REPO="$TEMP_ROOT/leaf-repo"
+LEAF_TARGET="$LEAF_REPO/.zshrc"
+mkdir -p "$LEAF_HOME" "$LEAF_CONFIG" "$LEAF_STATE" "$LEAF_DATA" "$LEAF_REPO"
+printf '# linked zshrc\n' >"$LEAF_TARGET"
+chmod 644 "$LEAF_TARGET"
+ln -s -- "$LEAF_TARGET" "$LEAF_HOME/.zshrc"
+LEAF_SNAP_OUTPUT=$(HOME="$LEAF_HOME" XDG_CONFIG_HOME="$LEAF_CONFIG" \
+  XDG_STATE_HOME="$LEAF_STATE" XDG_DATA_HOME="$LEAF_DATA" \
+  XDG_CACHE_HOME="$LEAF_CACHE" "$MPZ" snapshot --label linked 2>&1)
+assert_eq 0 "$?" 'snapshotting a symlinked startup file exits successfully'
+LEAF_SNAP_ID=$(ls "$LEAF_SNAPSHOTS" 2>/dev/null | head -1)
+assert_eq 644 "$(awk -F'\t' -v d="$LEAF_HOME/.zshrc" '$1 == "file" && $3 == d { print $4 }' "$LEAF_SNAPSHOTS/$LEAF_SNAP_ID/manifest")" \
+  'the snapshot records the dereferenced mode (644) of a symlinked startup file'
+LEAF_RESTORE_OUTPUT=$(HOME="$LEAF_HOME" XDG_CONFIG_HOME="$LEAF_CONFIG" \
+  XDG_STATE_HOME="$LEAF_STATE" XDG_DATA_HOME="$LEAF_DATA" \
+  XDG_CACHE_HOME="$LEAF_CACHE" "$MPZ" restore "$LEAF_SNAP_ID" 2>&1)
+assert_eq 0 "$?" 'restoring a leaf symlink to a repo outside HOME exits successfully'
+if [[ -f "$LEAF_HOME/.zshrc" && ! -L "$LEAF_HOME/.zshrc" ]]; then
+  pass 'restore replaced the leaf symlink with a regular startup file'
+else
+  fail 'restore replaced the leaf symlink with a regular startup file'
+fi
+assert_eq 644 "$(stat -c '%a' "$LEAF_HOME/.zshrc")" \
+  'the restored startup file keeps the target mode (644)'
+assert_eq '# linked zshrc' "$(<"$LEAF_HOME/.zshrc")" \
+  'the restored startup file has the snapshot content'
+assert_eq '# linked zshrc' "$(<"$LEAF_TARGET")" \
+  'restoring the leaf symlink leaves the repo target unchanged'
+
+# Steam 12: restore keeps symlinks that existed at snapshot time, recreates a
+# captured symlink that disappeared, and prunes symlinks created after the
+# snapshot, all without following them.
+PRUNE_HOME="$TEMP_ROOT/prune-home"
+PRUNE_CONFIG="$TEMP_ROOT/prune-xdg/config"
+PRUNE_STATE="$TEMP_ROOT/prune-xdg/state"
+PRUNE_DATA="$TEMP_ROOT/prune-xdg/data"
+PRUNE_CACHE="$TEMP_ROOT/prune-xdg/cache"
+PRUNE_SNAPSHOTS="$PRUNE_STATE/my-perfect-zsh/snapshots"
+PRUNE_OUTSIDE="$TEMP_ROOT/prune-outside"
+mkdir -p "$PRUNE_HOME" "$PRUNE_CONFIG/my-perfect-zsh/local.d" \
+  "$PRUNE_STATE/zsh" "$PRUNE_DATA" "$PRUNE_OUTSIDE"
+printf '# prune home\n' >"$PRUNE_HOME/.zshrc"
+printf 'typeset -g KEEP=1\n' >"$PRUNE_CONFIG/my-perfect-zsh/local.d/10-keep.zsh"
+printf 'outside keep\n' >"$PRUNE_OUTSIDE/keep"
+printf 'outside preserved\n' >"$PRUNE_OUTSIDE/preserved"
+printf 'outside recreated\n' >"$PRUNE_OUTSIDE/recreated"
+PRE_LINK="$PRUNE_CONFIG/my-perfect-zsh/local.d/pre-snapshot-link"
+RECREATE_LINK="$PRUNE_CONFIG/my-perfect-zsh/local.d/recreated-link"
+ln -s -- "$PRUNE_OUTSIDE/preserved" "$PRE_LINK"
+ln -s -- "$PRUNE_OUTSIDE/recreated" "$RECREATE_LINK"
+run_prune_mpz() {
+  HOME="$PRUNE_HOME" XDG_CONFIG_HOME="$PRUNE_CONFIG" \
+    XDG_STATE_HOME="$PRUNE_STATE" XDG_DATA_HOME="$PRUNE_DATA" \
+    XDG_CACHE_HOME="$PRUNE_CACHE" "$MPZ" "$@" 2>&1
+}
+PRUNE_SNAP=$(run_prune_mpz snapshot --label prune)
+assert_eq 0 "$?" 'snapshot before symlink prune exits successfully'
+PRUNE_SNAP_ID=$(ls "$PRUNE_SNAPSHOTS" 2>/dev/null | head -1)
+assert_eq "$PRUNE_OUTSIDE/preserved" \
+  "$(awk -F'\t' -v d="$PRE_LINK" '$1 == "symlink" && $3 == d { print $4 }' "$PRUNE_SNAPSHOTS/$PRUNE_SNAP_ID/manifest")" \
+  'the snapshot records a pre-existing tree symlink without following it'
+rm -f -- "$RECREATE_LINK"
+ln -s -- "$PRUNE_OUTSIDE/keep" "$PRUNE_CONFIG/my-perfect-zsh/local.d/post-snapshot-link"
+PRUNE_RESTORE=$(run_prune_mpz restore "$PRUNE_SNAP_ID")
+assert_eq 0 "$?" 'restoring over a post-snapshot symlink exits successfully'
+if [[ "$PRUNE_RESTORE" == *'removed'*'post-snapshot-link'* ]]; then
+  pass 'the restore log names the pruned post-snapshot symlink'
+else
+  fail 'the restore log names the pruned post-snapshot symlink'
+fi
+if [[ -L "$PRE_LINK" && "$(readlink -- "$PRE_LINK")" == "$PRUNE_OUTSIDE/preserved" ]]; then
+  pass 'restore preserves a symlink that existed at snapshot time'
+else
+  fail 'restore preserves a symlink that existed at snapshot time'
+fi
+if [[ -L "$RECREATE_LINK" && "$(readlink -- "$RECREATE_LINK")" == "$PRUNE_OUTSIDE/recreated" ]]; then
+  pass 'restore recreates a captured symlink that disappeared after the snapshot'
+else
+  fail 'restore recreates a captured symlink that disappeared after the snapshot'
+fi
+assert_file_absent "$PRUNE_CONFIG/my-perfect-zsh/local.d/post-snapshot-link" \
+  'restore prunes a symlink created after the snapshot'
+assert_file_contains "$PRUNE_CONFIG/my-perfect-zsh/local.d/10-keep.zsh" 'KEEP=1' \
+  'restore keeps a file that was in the snapshot'
+assert_eq 'outside keep' "$(<"$PRUNE_OUTSIDE/keep")" \
+  'pruning a symlink does not touch its target'
+assert_eq 'outside preserved' "$(<"$PRUNE_OUTSIDE/preserved")" \
+  'preserving a snapshot symlink does not touch its target'
+assert_eq 'outside recreated' "$(<"$PRUNE_OUTSIDE/recreated")" \
+  'recreating a snapshot symlink does not touch its target'
+
+# Steam 13: `restore show` handles a destination that is a directory without
+# aborting, and reports it accurately.
+SHOW_SNAP="$SNAPSHOTS/show-directory"
+SHOW_DIR="$TEMP_ROOT/show-destination"
+mkdir -p "$SHOW_SNAP/files/shell" "$SHOW_DIR"
+printf 'snapshot content\n' >"$SHOW_SNAP/files/shell/.zshrc"
+printf 'file\tshell/.zshrc\t%s\t644\t%s\n' "$SHOW_DIR" \
+  "$(sha256sum <"$SHOW_SNAP/files/shell/.zshrc" | cut -d' ' -f1)" \
+  >"$SHOW_SNAP/manifest"
+SHOW_DIR_OUTPUT=$(run_mpz restore show show-directory)
+assert_eq 0 "$?" 'restore show does not abort when a destination is a directory'
+assert_contains "$SHOW_DIR_OUTPUT" 'currently a directory' \
+  'restore show reports a directory destination'
+
+# Steam 14: a parent path that escapes the managed roots through .. is still
+# refused, even though a leaf symlink is allowed.
+DOTDOT_SNAP="$SNAPSHOTS/dotdot-escape"
+DOTDOT_OUTSIDE="$TEMP_ROOT/dotdot-outside"
+mkdir -p "$DOTDOT_SNAP/files/shell" "$DOTDOT_OUTSIDE"
+printf 'escaped write\n' >"$DOTDOT_SNAP/files/shell/target"
+printf 'outside original\n' >"$DOTDOT_OUTSIDE/target"
+printf 'file\tshell/target\t%s\t644\t%s\n' "$SANDBOX/../dotdot-outside/target" \
+  "$(sha256sum <"$DOTDOT_SNAP/files/shell/target" | cut -d' ' -f1)" \
+  >"$DOTDOT_SNAP/manifest"
+run_mpz restore dotdot-escape >/dev/null 2>&1
+assert_eq 1 "$?" 'a restore whose parent escapes via .. is refused'
+assert_eq 'outside original' "$(<"$DOTDOT_OUTSIDE/target")" \
+  'the refused dotdot restore wrote nothing outside the roots'
+
+# A snapshot symlink entry whose destination escapes the managed roots is
+# refused during preflight and never created.
+LINK_ESCAPE_SNAP="$SNAPSHOTS/symlink-dest-escape"
+mkdir -p "$LINK_ESCAPE_SNAP/files"
+printf 'symlink\tshell/escape\t%s\tsome-target\n' "$TEMP_ROOT/symlink-escape-dest" \
+  >"$LINK_ESCAPE_SNAP/manifest"
+run_mpz restore symlink-dest-escape >/dev/null 2>&1
+assert_eq 1 "$?" 'a snapshot symlink outside the managed roots is refused'
+assert_file_absent "$TEMP_ROOT/symlink-escape-dest" \
+  'the refused symlink entry did not create a link outside the roots'
+
 print -r -- "mpz: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))

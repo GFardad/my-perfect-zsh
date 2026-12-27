@@ -47,6 +47,16 @@ STATE_ROOT="$XDG_STATE_HOME/my-perfect-zsh"
 SNAPSHOT_ROOT="$STATE_ROOT/snapshots"
 COMMAND_LINK="$HOME/.local/bin/mpz"
 
+# The roots a restore may write to: HOME and the XDG directories the shell
+# runtime reads. The values are already normalized to absolute paths above.
+typeset -ga MANAGED_ROOTS=(
+  "$HOME"
+  "$XDG_CONFIG_HOME"
+  "$XDG_STATE_HOME"
+  "$XDG_DATA_HOME"
+  "$XDG_CACHE_HOME"
+)
+
 typeset -g LABEL=''
 typeset -g WITH_ATUIN_DB=0
 typeset -g ALLOW_DRIFT=0
@@ -80,33 +90,52 @@ esac
 require_root() { [[ -d "$ROOT/modules" ]] || die "this is not a My Perfect ZSH repository: $ROOT"; }
 require_script() { [[ -r "$1" ]] || die "missing $1"; }
 
-# The roots a restore may write to: HOME and the XDG directories the shell
-# runtime reads. Both the destination and the roots are canonicalized, so `..`
-# and a symlinked parent cannot escape a root; a missing leaf stays valid when
-# its existing ancestors resolve inside one.
-path_is_owned() {
-  local target="${1:-}" root resolved candidate
-  local -a roots=(
-    "$HOME"
-    "${XDG_CONFIG_HOME:-$HOME/.config}"
-    "${XDG_STATE_HOME:-$HOME/.local/state}"
-    "${XDG_DATA_HOME:-$HOME/.local/share}"
-    "${XDG_CACHE_HOME:-$HOME/.cache}"
-  )
-  local -a resolved_roots=()
-  [[ -n "$target" ]] || return 1
-  candidate=$(realpath -m -- "$target" 2>/dev/null) || return 1
-  for root in "${roots[@]}"; do
+# True when a canonical path is one of the managed roots or lives below one.
+_mpz_under_managed_root() {
+  local candidate="${1:-}" root resolved
+  [[ -n "$candidate" && "$candidate" == /* ]] || return 1
+  for root in "${MANAGED_ROOTS[@]}"; do
     [[ -n "$root" ]] || continue
     resolved=$(realpath -m -- "$root" 2>/dev/null) || continue
-    # A managed root itself is never a writable destination.
-    [[ "$candidate" == "$resolved" ]] && return 1
-    resolved_roots+=("$resolved")
-  done
-  for resolved in "${resolved_roots[@]}"; do
-    [[ "$candidate" == "${resolved%/}"/* ]] && return 0
+    if [[ "$resolved" == / ]]; then
+      return 0
+    fi
+    if [[ "$candidate" == "$resolved" || "$candidate" == "$resolved"/* ]]; then
+      return 0
+    fi
   done
   return 1
+}
+
+# The roots a restore may write to are canonicalized, so `..` and a symlinked
+# parent cannot escape a root. The final component is never followed: restore
+# replaces the leaf itself with `mv -fT`, so a symlink such as ~/.zshrc pointing
+# at a repository outside HOME is still a write inside HOME. A missing parent
+# stays valid when its existing ancestors resolve inside one.
+path_is_owned() {
+  local target="${1:-}" base parent candidate
+  [[ -n "$target" && "$target" == /* && "$target" != */ ]] || return 1
+  base="${target:t}"
+  [[ -n "$base" && "$base" != '.' && "$base" != '..' && "$base" != '/' ]] || return 1
+  parent="${target:h}"
+  candidate=$(realpath -m -- "$parent" 2>/dev/null) || return 1
+  _mpz_under_managed_root "$candidate"
+}
+
+# A tree destination is pruned in place, so its resolved path must stay
+# strictly inside a managed root: a symlinked tree must not point the prune
+# outside, and a managed root itself is never a writable destination.
+path_is_owned_tree() {
+  local target="${1:-}" candidate root resolved
+  [[ -n "$target" && "$target" == /* && "$target" != */ ]] || return 1
+  candidate=$(realpath -m -- "$target" 2>/dev/null) || return 1
+  _mpz_under_managed_root "$candidate" || return 1
+  for root in "${MANAGED_ROOTS[@]}"; do
+    [[ -n "$root" ]] || continue
+    resolved=$(realpath -m -- "$root" 2>/dev/null) || continue
+    [[ "$candidate" == "$resolved" ]] && return 1
+  done
+  return 0
 }
 
 # --- Snapshot store --------------------------------------------------------
@@ -209,13 +238,22 @@ create_snapshot() {
     # Dereference symlinks: a restore point holds real content, never a link
     # back into the repository being uninstalled.
     mkdir -p "$dest/files/${rel:h}"
-    cp -L -p -- "$destpath" "$dest/files/$rel" || warn "could not capture $destpath"
-    mode=$(stat -c '%a' "$destpath")
+    if ! cp -L -p -- "$destpath" "$dest/files/$rel"; then
+      warn "could not capture $destpath"
+      continue
+    fi
+    # Capture the dereferenced mode; stat without -L reports 0777 for a
+    # symlink, which restore would then apply to a regular file.
+    if ! mode=$(stat -L -c '%a' -- "$destpath"); then
+      warn "could not read the mode of $destpath"
+      rm -f -- "$dest/files/$rel"
+      continue
+    fi
     sum=$(sha256sum < "$dest/files/$rel")
     printf 'file\t%s\t%s\t%s\t%s\n' "$rel" "$destpath" "$mode" "${sum%% *}" >> "$manifest"
   done < <(snapshot_files)
 
-  local tree_rel tree_dest found
+  local tree_rel tree_dest found link_target
   while IFS='|' read -r tree_rel tree_dest; do
     [[ -d "$tree_dest" ]] || continue
     mkdir -p "$dest/files/$tree_rel"
@@ -227,6 +265,16 @@ create_snapshot() {
       sum=$(sha256sum < "$dest/files/$tree_rel/$rel")
       printf 'file\t%s\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$mode" "${sum%% *}" >> "$manifest"
     done < <(find "$tree_dest" -type f -print0 | sort -z)
+    # Record symlinks without following them. A leaf symlink has no content to
+    # copy, but it must survive a restore and stay out of the prune set.
+    while IFS= read -r -d '' found; do
+      rel="${found#"$tree_dest"/}"
+      if ! link_target=$(readlink -- "$found"); then
+        warn "could not read the symlink $found"
+        continue
+      fi
+      printf 'symlink\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$link_target" >> "$manifest"
+    done < <(find -P "$tree_dest" -type l -print0 | sort -z)
     printf 'tree\t%s\t%s\n' "$tree_rel" "$tree_dest" >> "$manifest"
   done < <(snapshot_trees)
 
@@ -268,6 +316,12 @@ snapshot_tree_entries() {
   local dir="$1"
   [[ -r "$dir/manifest" ]] || return 0
   awk -F'\t' '$1 == "tree" { print $2 "\t" $3 }' "$dir/manifest"
+}
+
+snapshot_symlink_entries() {
+  local dir="$1"
+  [[ -r "$dir/manifest" ]] || return 0
+  awk -F'\t' '$1 == "symlink" { print $2 "\t" $3 "\t" $4 }' "$dir/manifest"
 }
 
 cmd_snapshot() {
@@ -337,14 +391,19 @@ cmd_restore_show() {
     note=''
     if [[ -L "$dest" ]]; then
       note=' (currently a symlink to '"$(readlink "$dest")"')'
+    elif [[ -d "$dest" ]]; then
+      note=' (currently a directory)'
     elif [[ -e "$dest" ]]; then
-      local actual
-      actual=$(sha256sum < "$dest" 2>/dev/null)
-      actual=${actual%% *}
-      if [[ "$actual" == "$sum" ]]; then
-        note=' (already identical)'
+      local actual=''
+      if [[ ! -r "$dest" ]] || ! actual=$(sha256sum -- "$dest" 2>/dev/null); then
+        note=' (unreadable)'
       else
-        note=' (differs)'
+        actual=${actual%% *}
+        if [[ "$actual" == "$sum" ]]; then
+          note=' (already identical)'
+        else
+          note=' (differs)'
+        fi
       fi
       unset actual
     else
@@ -413,8 +472,14 @@ preflight_snapshot() {
     [[ "$mode" == [0-7][0-7][0-7] || "$mode" == [0-7][0-7][0-7][0-7] ]] || die "snapshot ${dir:t} has an invalid mode '$mode' for '$rel'"
   done < <(snapshot_file_entries "$dir")
 
+  while IFS=$'\t' read -r rel dest target; do
+    manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe symlink name '$rel'"
+    path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    [[ -n "$target" ]] || die "snapshot ${dir:t} has an empty symlink target for '$rel'"
+  done < <(snapshot_symlink_entries "$dir")
+
   while IFS=$'\t' read -r tree_rel tree_dest; do
-    path_is_owned "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
+    path_is_owned_tree "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
   done < <(snapshot_tree_entries "$dir")
   return 0
 }
@@ -462,22 +527,47 @@ restore_by_id() {
     fi
   done < <(snapshot_file_entries "$dir")
 
-  # Prune files the snapshot did not know about, so a revert is a real revert.
+  local link_target link_stage
+  while IFS=$'\t' read -r rel dest link_target; do
+    [[ -L "$dest" && "$(readlink -- "$dest")" == "$link_target" ]] && continue
+    parent="${dest:h}"
+    mkdir -p -- "$parent" || die "cannot create $parent; pre-restore state is in snapshot $guard"
+    # Stage the symlink in a private directory beside the destination, then
+    # rename it into place; the destination leaf itself is never followed.
+    link_stage=$(mktemp -d "$parent/.mpz-restore.XXXXXX") || die "cannot create a staging directory in $parent; pre-restore state is in snapshot $guard"
+    if ! ln -s -- "$link_target" "$link_stage/link"; then
+      rm -rf -- "$link_stage"
+      die "cannot stage the symlink $dest; pre-restore state is in snapshot $guard"
+    fi
+    if ! mv -fT -- "$link_stage/link" "$dest"; then
+      rm -rf -- "$link_stage"
+      die "cannot write the symlink $dest; pre-restore state is in snapshot $guard"
+    fi
+    rmdir -- "$link_stage" || die "cannot clean up the staging directory for $dest; pre-restore state is in snapshot $guard"
+  done < <(snapshot_symlink_entries "$dir")
+
+  # Prune entries the snapshot did not know about, so a revert is a real
+  # revert.
   local tree_rel tree_dest found
   local -A keep=()
   while IFS=$'\t' read -r tree_rel tree_dest; do
-    [[ -d "$tree_dest" ]] || continue
-    path_is_owned "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
+    [[ -d "$tree_dest" && ! -L "$tree_dest" ]] || continue
+    path_is_owned_tree "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
     keep=()
     while IFS=$'\t' read -r rel dest mode sum; do
       [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
     done < <(snapshot_file_entries "$dir")
+    while IFS=$'\t' read -r rel dest link_target; do
+      [[ "$dest" == "$tree_dest"/* ]] && keep[$dest]=1
+    done < <(snapshot_symlink_entries "$dir")
+    # Remove any non-directory entry the snapshot did not know about, including
+    # symlinks, without following them.
     while IFS= read -r -d '' found; do
       [[ -n "${keep[$found]:-}" ]] || {
         rm -f -- "$found"
         log "removed $found (created after this snapshot)"
       }
-    done < <(find "$tree_dest" -type f -print0)
+    done < <(find -P "$tree_dest" -mindepth 1 ! -type d -print0)
   done < <(snapshot_tree_entries "$dir")
 
   ok "restored snapshot $id"
@@ -492,7 +582,7 @@ cmd_install() { require_root; require_script "$INSTALLER"; exec "$INSTALLER" "$@
 cmd_update() {
   require_root
   require_script "$INSTALL_SCRIPT"
-  local -a args=()
+  local -a args=(--no-link)
   if (( ALLOW_DRIFT )); then
     args+=(--allow-version-drift)
   fi
@@ -733,10 +823,15 @@ cmd_status() {
   fi
   printf '  %-12s %s\n' snapshots "$points ($SNAPSHOT_ROOT)"
   printf '  %-12s %s\n' managed "$CONFIG_DIR"
-  local drifty
-  drifty=$("$INSTALL_SCRIPT" --check 2>&1 | grep -c 'differs from tested') || true
+  local drifty check_output check_status failure
+  check_status=0
+  check_output=$("$INSTALL_SCRIPT" --check 2>&1) || check_status=$?
+  drifty=$(print -r -- "$check_output" | grep -c 'differs from tested') || true
   if (( drifty )); then
     printf '  %-12s %s\n' tools "$drifty tool(s) differ from deps.lock (mpz check)"
+  elif (( check_status != 0 )); then
+    failure=$(print -r -- "$check_output" | awk 'NF { print; exit }')
+    printf '  %-12s %s\n' tools "check failed (exit $check_status)${failure:+: $failure} (run: $PROGRAM check)"
   else
     printf '  %-12s %s\n' tools 'match deps.lock'
   fi
