@@ -501,5 +501,74 @@ else
   fail 'wizard preview diff matches the applied managed file byte for byte'
 fi
 
+# Steam 14b: removing the last managed setting previews the file removal
+# instead of a header-only proposal, and --apply removes the managed file.
+REMOVE_CONFIG="$TEMP_ROOT/remove/my-perfect-zsh"
+mkdir -p "$REMOVE_CONFIG/local.d"
+REMOVE_MANAGED="$REMOVE_CONFIG/local.d/50-wizard.zsh"
+HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$REMOVE_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$REMOVE_CONFIG" --apply \
+  --set history_size=1234 >/dev/null 2>&1
+REMOVE_BEFORE=$(sha256sum <"$REMOVE_MANAGED")
+REMOVE_PREVIEW=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$REMOVE_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$REMOVE_CONFIG" --print \
+  --unset history_size 2>&1)
+REMOVE_PREVIEW_RC=$?
+assert_eq 0 "$REMOVE_PREVIEW_RC" 'wizard previews removal of the last managed setting'
+assert_eq "$REMOVE_BEFORE" "$(sha256sum <"$REMOVE_MANAGED")" \
+  'removal preview leaves the managed file unchanged'
+assert_contains "$REMOVE_PREVIEW" '-typeset -g HISTSIZE=1234' \
+  'removal preview removes the current declaration'
+if [[ "$REMOVE_PREVIEW" != *'+typeset -g'* &&
+  "$REMOVE_PREVIEW" != *'+# Machine-local policy'* &&
+  "$REMOVE_PREVIEW" != *'+++ '"$REMOVE_MANAGED"' (proposed)'* ]]; then
+  pass 'removal preview proposes no added declarations or header-only file'
+else
+  fail 'removal preview proposes no added declarations or header-only file'
+fi
+printf '%s\n' "$REMOVE_PREVIEW" | awk '
+  /^--- / { inside = 1 }
+  inside && /^wizard: / { inside = 0 }
+  inside { print }
+' >"$TEMP_ROOT/remove.patch"
+cp -- "$REMOVE_MANAGED" "$TEMP_ROOT/remove-copy.zsh"
+if patch --silent -o "$TEMP_ROOT/remove-patched.zsh" "$TEMP_ROOT/remove-copy.zsh" \
+  <"$TEMP_ROOT/remove.patch" >/dev/null 2>&1 &&
+  [[ -f "$TEMP_ROOT/remove-patched.zsh" ]] &&
+  [[ ! -s "$TEMP_ROOT/remove-patched.zsh" ]]; then
+  pass 'removal preview diff clears the managed file cleanly'
+else
+  fail 'removal preview diff clears the managed file cleanly'
+fi
+REMOVE_APPLY=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$REMOVE_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$REMOVE_CONFIG" --apply \
+  --unset history_size 2>&1)
+REMOVE_APPLY_RC=$?
+assert_eq 0 "$REMOVE_APPLY_RC" 'wizard applies removal of the last managed setting'
+[[ ! -e "$REMOVE_MANAGED" ]] && pass 'wizard apply removes the managed file' ||
+  fail 'wizard apply removes the managed file'
+assert_contains "$REMOVE_APPLY" "removed $REMOVE_MANAGED" \
+  'wizard apply reports the managed file removal'
+
+# Steam 14c: with no managed file and no requested settings, preview reports no
+# changes instead of proposing a header-only file.
+EMPTY_CONFIG="$TEMP_ROOT/empty/my-perfect-zsh"
+mkdir -p "$EMPTY_CONFIG/local.d"
+EMPTY_PREVIEW=$(HOME="$TEMP_ROOT/home" MPZ_USER_CONFIG_DIR="$EMPTY_CONFIG" \
+  "$ROOT/scripts/wizard" --config "$EMPTY_CONFIG" --print 2>&1)
+EMPTY_PREVIEW_RC=$?
+assert_eq 0 "$EMPTY_PREVIEW_RC" 'wizard previews an empty configuration without errors'
+assert_contains "$EMPTY_PREVIEW" 'no changes' \
+  'wizard reports no changes when no managed file or settings exist'
+if [[ "$EMPTY_PREVIEW" != *'+++'* && "$EMPTY_PREVIEW" != *'typeset -g'* &&
+  "$EMPTY_PREVIEW" != *'# Machine-local policy'* ]]; then
+  pass 'empty preview shows no header-only creation diff'
+else
+  fail 'empty preview shows no header-only creation diff'
+fi
+[[ ! -e "$EMPTY_CONFIG/local.d/50-wizard.zsh" ]] &&
+  pass 'empty preview creates no managed file' ||
+  fail 'empty preview creates no managed file'
+
 print -r -- "wizard: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))
