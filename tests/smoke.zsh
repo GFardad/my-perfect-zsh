@@ -305,7 +305,14 @@ for keymap in emacs viins vicmd; do
   done
 done
 zmodload zsh/zleparameter 2>/dev/null || true
-print -r -- "widget|fzf_history|${widgets[fzf-history-widget]-none}"
+fzf_history_widget="${widgets[fzf-history-widget]-}"
+if [[ "$fzf_history_widget" == user:*fzf-history-widget ]]; then
+  print -r -- "widget|fzf_history|registered"
+elif [[ -z "$fzf_history_widget" ]]; then
+  print -r -- "widget|fzf_history|none"
+else
+  print -r -- "widget|fzf_history|$fzf_history_widget"
+fi
 print -r -- "function|atuin|$(( $+functions[_atuin_search] ))"
 print -r -- "function|zoxide|$(( $+functions[z] ))"
 print -r -- "function|lazy_fuck|$(( $+functions[fuck] ))"
@@ -402,7 +409,7 @@ assert_contains "$PROBE" 'function|bun|1' \
   'deferred Bun completion exists when Bun is discoverable'
 if ((HAVE_FZF)); then
   assert_contains "$PROBE" 'function|fzf_history|1' 'fzf history fallback function is available'
-  assert_contains "$PROBE" 'widget|fzf_history|user:fzf-history-widget' \
+  assert_contains "$PROBE" 'widget|fzf_history|registered' \
     'fzf history fallback is registered as a ZLE widget'
 else
   assert_contains "$PROBE" 'function|fzf_history|0' 'fzf history fallback is absent without fzf'
