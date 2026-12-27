@@ -537,6 +537,11 @@ h1 .grad {
   gap: 16px;
 }
 
+.guide-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
+}
+
 .bento-card {
   background: linear-gradient(180deg, rgba(14, 31, 27, 0.92), rgba(9, 22, 19, 0.92));
   border: 1px solid var(--border);
@@ -1073,13 +1078,43 @@ footer {
 }
 
 @media (max-width: 960px) {
+  html {
+    scroll-padding-top: 118px;
+  }
+
+  .nav {
+    position: relative;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 8px 0 0;
+    min-height: 0;
+  }
+
+  .brand {
+    gap: 8px;
+    min-width: 0;
+    max-width: calc(100% - 140px);
+    font-size: 13px;
+  }
+
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .brand>span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
   .hero-grid,
   .section-head,
   .keys-grid,
   .perf-grid,
   .install-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .hero {
@@ -1112,15 +1147,37 @@ footer {
   }
 
   .bento {
-    grid-template-columns: 1fr;
-  }
-
-  .nav-links a:not(.btn) {
-    display: none;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .nav-links {
-    gap: 10px;
+    order: 2;
+    flex: 1 1 100%;
+    width: 100%;
+    gap: 18px;
+    margin-left: 0;
+    padding: 2px 0 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: thin;
+  }
+
+  .nav-links a {
+    flex: 0 0 auto;
+    padding: 8px 0;
+    white-space: nowrap;
+  }
+
+  .nav-links a.btn {
+    position: absolute;
+    top: 8px;
+    right: 0;
+    padding: 0 10px;
+    min-height: 36px;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 }
 
@@ -1505,11 +1562,10 @@ footer {
 .smart-demo-input {
   flex: 1 1 240px;
   min-width: 0;
-  padding: 4px 2px;
-  border: 0;
-  border-bottom: 1px dashed var(--border-strong);
-  border-radius: 0;
-  background: transparent;
+  padding: 6px 10px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: rgba(4, 11, 9, 0.6);
   color: var(--text);
   font: inherit;
 }

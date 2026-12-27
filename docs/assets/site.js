@@ -57,37 +57,55 @@
     if (!ok) throw new Error("copy failed");
   }
 
-  document.querySelectorAll("[data-copy]").forEach((button) => {
-    const original = button.textContent;
-    button.addEventListener("click", async () => {
-      const target = button.getAttribute("data-copy-target");
-      const source = target ? document.getElementById(target) : button.closest(".command-card")?.querySelector("code");
-      if (!source) return;
-      try {
-        await copyText(source.textContent.trim());
-        button.textContent = "Copied";
-        window.setTimeout(() => {
-          button.textContent = original;
-        }, 1600);
-      } catch {
-        const range = document.createRange();
-        range.selectNodeContents(source);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        button.textContent = "Press Ctrl-C";
-        window.setTimeout(() => {
-          button.textContent = original;
-        }, 2200);
-      }
+  const copyButtons = Array.from(document.querySelectorAll("[data-copy]"));
+  if (copyButtons.length) {
+    let copyStatus = document.querySelector("[data-copy-status]");
+    if (!copyStatus) {
+      copyStatus = document.createElement("p");
+      copyStatus.className = "sr-only";
+      copyStatus.setAttribute("role", "status");
+      copyStatus.setAttribute("aria-live", "polite");
+      copyStatus.setAttribute("aria-atomic", "true");
+      copyStatus.setAttribute("data-copy-status", "");
+      document.body.appendChild(copyStatus);
+    }
+    copyButtons.forEach((button) => {
+      const original = button.textContent;
+      const label = button.getAttribute("aria-label") || original.trim();
+      const description = label.replace(/^Copy\s+/i, "").trim() || "command";
+      button.addEventListener("click", async () => {
+        const target = button.getAttribute("data-copy-target");
+        const source = target ? document.getElementById(target) : button.closest(".command-card")?.querySelector("code");
+        if (!source) return;
+        try {
+          await copyText(source.textContent.trim());
+          button.textContent = "Copied";
+          copyStatus.textContent = `Copied ${description}.`;
+          window.setTimeout(() => {
+            button.textContent = original;
+          }, 1600);
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(source);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          button.textContent = "Press Ctrl-C";
+          copyStatus.textContent = `Copy failed for ${description}; the command text is selected for manual copy.`;
+          window.setTimeout(() => {
+            button.textContent = original;
+          }, 2200);
+        }
+      });
     });
-  });
+  }
 
   // Interactive Smart Tab sandbox
   const smartDemo = document.querySelector("[data-smart-demo]");
   if (smartDemo) {
     const input = smartDemo.querySelector("#smart-demo-input");
     const output = smartDemo.querySelector("#smart-demo-output");
+    const status = smartDemo.querySelector("#smart-demo-status");
     const stepButton = smartDemo.querySelector("[data-smart-demo-step]");
     const resetButton = smartDemo.querySelector("[data-smart-demo-reset]");
     const fillButtons = smartDemo.querySelectorAll("[data-smart-demo-fill]");
@@ -106,24 +124,38 @@
     let stage = "idle";
     let originalValue = "";
     let originalCursor = 0;
+    let trackedCursor = input.value.length;
     const escapeText = (value) =>
       value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
     const idleMessage = "Type a prefix, then activate Simulate Tab twice.";
-    const currentCursor = () =>
-      document.activeElement === input && typeof input.selectionStart === "number"
-        ? input.selectionStart
-        : input.value.length;
+
+    function announce(message) {
+      if (status) status.textContent = message;
+    }
+
+    function rememberCursor() {
+      if (typeof input.selectionStart === "number") trackedCursor = input.selectionStart;
+    }
+
+    const currentCursor = () => {
+      if (document.activeElement === input && typeof input.selectionStart === "number") {
+        return input.selectionStart;
+      }
+      return Math.max(0, Math.min(trackedCursor, input.value.length));
+    };
 
     function setCaret(position) {
       const pos = Math.max(0, Math.min(position, input.value.length));
       input.setSelectionRange(pos, pos);
+      trackedCursor = pos;
     }
 
-    function resetDemo(message = idleMessage) {
+    function resetDemo(message = idleMessage, shouldAnnounce = false) {
       stage = "idle";
       originalValue = "";
       originalCursor = 0;
       output.innerHTML = `<span class="dim">${escapeText(message)}</span>`;
+      if (shouldAnnounce) announce(message);
     }
 
     function runStep() {
@@ -137,21 +169,22 @@
           `<span class="dim">Tab 2 · completion</span>\n` +
           `<span class="completion-line">${escapeText(candidates)}</span>\n` +
           `<span class="ok-line">✓ prefix restored · cursor preserved · completion opens</span>`;
+        announce(`Tab 2 completion: ${candidates}. Prefix restored and cursor preserved.`);
         return;
       }
       if (stage === "completion") {
-        resetDemo("Completion closed. Edit the prefix or press Reset to try again.");
+        resetDemo("Completion closed. Edit the prefix or press Reset to try again.", true);
         return;
       }
       const cursor = currentCursor();
       const prefix = input.value.slice(0, cursor);
       if (!prefix.trim()) {
-        resetDemo("Type a prefix first — try git ch or mpz s.");
+        resetDemo("Type a prefix first — try git ch or mpz s.", true);
         return;
       }
       const match = historyEntries.find((entry) => entry.startsWith(prefix));
       if (!match) {
-        resetDemo(`No history entry starts with "${prefix}" — try git ch or mpz s.`);
+        resetDemo(`No history entry starts with "${prefix}" — try git ch or mpz s.`, true);
         return;
       }
       originalValue = input.value;
@@ -163,11 +196,17 @@
         `<span class="dim">Tab 1 · history</span>\n` +
         `<span class="completion-line">${escapeText(match)}</span>\n` +
         `<span class="ok-line">✓ newest matching history entry filled · cursor at end</span>`;
+      announce(`Tab 1 history filled: ${match}. Press Tab again to restore your prefix.`);
     }
 
     input.addEventListener("input", () => {
+      rememberCursor();
       resetDemo("Edited buffer — next Simulate Tab starts fresh from your prefix.");
     });
+    input.addEventListener("keyup", rememberCursor);
+    input.addEventListener("click", rememberCursor);
+    input.addEventListener("select", rememberCursor);
+    input.addEventListener("focus", rememberCursor);
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
@@ -179,13 +218,14 @@
       input.value = "git ch";
       setCaret(input.value.length);
       resetDemo();
+      announce("Reset. Type a prefix, then activate Simulate Tab twice.");
       input.focus();
     });
     fillButtons.forEach((button) => {
       button.addEventListener("click", () => {
         input.value = button.getAttribute("data-smart-demo-fill") || "";
         setCaret(input.value.length);
-        resetDemo("Prefix loaded — activate Simulate Tab twice.");
+        resetDemo("Prefix loaded — activate Simulate Tab twice.", true);
         input.focus();
       });
     });
