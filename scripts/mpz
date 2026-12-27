@@ -122,12 +122,22 @@ path_is_owned() {
   _mpz_under_managed_root "$candidate"
 }
 
-# A tree destination is pruned in place, so its resolved path must stay
-# strictly inside a managed root: a symlinked tree must not point the prune
-# outside, and a managed root itself is never a writable destination.
+# A tree destination is pruned in place only when it is a real directory;
+# restore skips symlinked tree roots. A symlinked tree is therefore validated
+# like a leaf destination (its parent must resolve inside a managed root),
+# while a real directory must resolve strictly inside a managed root and cannot
+# itself be a managed root.
 path_is_owned_tree() {
-  local target="${1:-}" candidate root resolved
+  local target="${1:-}" base parent candidate root resolved
   [[ -n "$target" && "$target" == /* && "$target" != */ ]] || return 1
+  base="${target:t}"
+  [[ -n "$base" && "$base" != '.' && "$base" != '..' && "$base" != '/' ]] || return 1
+  parent="${target:h}"
+  candidate=$(realpath -m -- "$parent" 2>/dev/null) || return 1
+  _mpz_under_managed_root "$candidate" || return 1
+  if [[ -L "$target" ]]; then
+    return 0
+  fi
   candidate=$(realpath -m -- "$target" 2>/dev/null) || return 1
   _mpz_under_managed_root "$candidate" || return 1
   for root in "${MANAGED_ROOTS[@]}"; do
@@ -266,7 +276,9 @@ create_snapshot() {
       printf 'file\t%s\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$mode" "${sum%% *}" >> "$manifest"
     done < <(find "$tree_dest" -type f -print0 | sort -z)
     # Record symlinks without following them. A leaf symlink has no content to
-    # copy, but it must survive a restore and stay out of the prune set.
+    # copy, but it must survive a restore and stay out of the prune set. The
+    # starting point is excluded so a symlinked tree root itself is not
+    # recorded as a member of the tree.
     while IFS= read -r -d '' found; do
       rel="${found#"$tree_dest"/}"
       if ! link_target=$(readlink -- "$found"); then
@@ -274,7 +286,7 @@ create_snapshot() {
         continue
       fi
       printf 'symlink\t%s\t%s\t%s\n' "$tree_rel/$rel" "$tree_dest/$rel" "$link_target" >> "$manifest"
-    done < <(find -P "$tree_dest" -type l -print0 | sort -z)
+    done < <(find -P "$tree_dest" -mindepth 1 -type l -print0 | sort -z)
     printf 'tree\t%s\t%s\n' "$tree_rel" "$tree_dest" >> "$manifest"
   done < <(snapshot_trees)
 

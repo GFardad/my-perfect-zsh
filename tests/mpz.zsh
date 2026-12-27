@@ -550,5 +550,43 @@ assert_eq 1 "$?" 'a snapshot symlink outside the managed roots is refused'
 assert_file_absent "$TEMP_ROOT/symlink-escape-dest" \
   'the refused symlink entry did not create a link outside the roots'
 
+# Steam 15: a managed snapshot tree that is itself a symlink must not produce a
+# bogus symlink manifest record for the tree root, and its snapshot must still
+# preflight and restore.
+TREE_HOME="$TEMP_ROOT/tree-home"
+TREE_CONFIG="$TEMP_ROOT/tree-xdg/config"
+TREE_STATE="$TEMP_ROOT/tree-xdg/state"
+TREE_DATA="$TEMP_ROOT/tree-xdg/data"
+TREE_CACHE="$TEMP_ROOT/tree-xdg/cache"
+TREE_SNAPSHOTS="$TREE_STATE/my-perfect-zsh/snapshots"
+TREE_REPO="$TEMP_ROOT/tree-repo"
+mkdir -p "$TREE_HOME" "$TREE_CONFIG" "$TREE_STATE/zsh" "$TREE_DATA" \
+  "$TREE_REPO/atuin"
+printf '# tree home\n' >"$TREE_HOME/.zshrc"
+printf 'key = "value"\n' >"$TREE_REPO/atuin/config.toml"
+ln -s -- "$TREE_REPO/atuin" "$TREE_CONFIG/atuin"
+run_tree_mpz() {
+  HOME="$TREE_HOME" XDG_CONFIG_HOME="$TREE_CONFIG" \
+    XDG_STATE_HOME="$TREE_STATE" XDG_DATA_HOME="$TREE_DATA" \
+    XDG_CACHE_HOME="$TREE_CACHE" "$MPZ" "$@" 2>&1
+}
+TREE_SNAP=$(run_tree_mpz snapshot --label tree-link)
+assert_eq 0 "$?" 'snapshotting a symlinked managed tree root exits successfully'
+TREE_SNAP_ID=$(ls "$TREE_SNAPSHOTS" 2>/dev/null | head -1)
+assert_eq 0 "$(awk -F'\t' '$1 == "symlink" { n++ } END { print n + 0 }' "$TREE_SNAPSHOTS/$TREE_SNAP_ID/manifest")" \
+  'the snapshot excludes the symlinked tree root from symlink records'
+printf 'mutated tree home\n' >"$TREE_HOME/.zshrc"
+TREE_RESTORE=$(run_tree_mpz restore "$TREE_SNAP_ID")
+assert_eq 0 "$?" 'restoring a snapshot with a symlinked managed tree root exits successfully'
+assert_eq '# tree home' "$(<"$TREE_HOME/.zshrc")" \
+  'the restore applies file entries alongside a symlinked tree root'
+if [[ -L "$TREE_CONFIG/atuin" && "$(readlink -- "$TREE_CONFIG/atuin")" == "$TREE_REPO/atuin" ]]; then
+  pass 'restore leaves a symlinked managed tree root in place'
+else
+  fail 'restore leaves a symlinked managed tree root in place'
+fi
+assert_eq 'key = "value"' "$(<"$TREE_REPO/atuin/config.toml")" \
+  'restoring leaves a symlinked tree root target untouched'
+
 print -r -- "mpz: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))
