@@ -8,12 +8,12 @@ typeset -g PASSED=0
 typeset -g FAILED=0
 
 pass() {
-  (( PASSED++ ))
+  ((PASSED++))
   print -r -- "ok - $1"
 }
 
 fail() {
-  (( FAILED++ ))
+  ((FAILED++))
   print -u2 -- "not ok - $1"
 }
 
@@ -57,7 +57,7 @@ OLD_HISTORY="$TEMP_ROOT/.zsh_history"
 NEW_HISTORY="$TEMP_ROOT/state/zsh/history"
 MARKER="$TEMP_ROOT/state/zsh/.legacy-history-imported"
 mkdir -p "$TEMP_ROOT/state/zsh"
-cat > "$OLD_HISTORY" <<'EOF'
+cat >"$OLD_HISTORY" <<'EOF'
 : 1700000000:0;echo MPZ_IMPORT_VISIBLE
 : 1700000001:0; echo MPZ_IMPORT_SECRET
 echo MPZ_IMPORT_SIMPLE
@@ -70,8 +70,8 @@ MPZ_IMPORT_PRIVATE_CONTINUATION"
 : 1700000004:0;printf 'MPZ_IMPORT_BACKSLASH\\'
 : 1700000005:0;echo MPZ_IMPORT_AFTER_BACKSLASH
 EOF
-printf '\377\n' >> "$OLD_HISTORY"
-printf 'echo MPZ_CURRENT_HISTORY\n' > "$NEW_HISTORY"
+printf '\377\n' >>"$OLD_HISTORY"
+printf 'echo MPZ_CURRENT_HISTORY\n' >"$NEW_HISTORY"
 
 OUTPUT=$(HOME="$TEMP_ROOT" XDG_STATE_HOME="$TEMP_ROOT/state" \
   "$ROOT/scripts/import-history" "$OLD_HISTORY" 2>&1)
@@ -120,13 +120,13 @@ else
   fail 'history importer preserves the legacy history file'
 fi
 
-BEFORE_SECOND=$(cksum < "$NEW_HISTORY")
+BEFORE_SECOND=$(cksum <"$NEW_HISTORY")
 SECOND_OUTPUT=$(HOME="$TEMP_ROOT" XDG_STATE_HOME="$TEMP_ROOT/state" \
   "$ROOT/scripts/import-history" "$OLD_HISTORY" 2>&1)
 SECOND_RC=$?
 assert_eq 0 "$SECOND_RC" 'repeat history import succeeds'
 assert_contains "$SECOND_OUTPUT" 'already imported' 'repeat history import is skipped'
-assert_eq "$BEFORE_SECOND" "$(cksum < "$NEW_HISTORY")" \
+assert_eq "$BEFORE_SECOND" "$(cksum <"$NEW_HISTORY")" \
   'repeat history import does not duplicate entries'
 
 MISSING_OUTPUT=$(HOME="$TEMP_ROOT" XDG_STATE_HOME="$TEMP_ROOT/missing-state" \
@@ -140,19 +140,19 @@ assert_contains "$MISSING_OUTPUT" 'nothing to import' 'missing legacy history is
 # replacing the original pre-import backup.
 CRASH_ROOT="$TEMP_ROOT/crash"
 mkdir -p "$CRASH_ROOT/state/zsh"
-cat > "$CRASH_ROOT/legacy" <<'EOF'
+cat >"$CRASH_ROOT/legacy" <<'EOF'
 : 1700000100:0;echo MPZ_CRASH_IMPORTED
 : 1700000101:0;echo MPZ_CRASH_ORIGINAL
 EOF
-printf 'echo MPZ_CRASH_CURRENT\n' > "$CRASH_ROOT/state/zsh/history"
-CRASH_CURRENT_CHECKSUM=$(cksum < "$CRASH_ROOT/state/zsh/history")
+printf 'echo MPZ_CRASH_CURRENT\n' >"$CRASH_ROOT/state/zsh/history"
+CRASH_CURRENT_CHECKSUM=$(cksum <"$CRASH_ROOT/state/zsh/history")
 HOME="$CRASH_ROOT" XDG_STATE_HOME="$CRASH_ROOT/state" \
   MPZ_HISTORY_IMPORT_TEST_CRASH=after-history \
   "$ROOT/scripts/import-history" "$CRASH_ROOT/legacy" >/dev/null 2>&1
 CRASH_RC=$?
 assert_eq 137 "$CRASH_RC" 'history importer exposes the injected crash point'
 assert_eq "$CRASH_CURRENT_CHECKSUM" \
-  "$(cksum < "$CRASH_ROOT/state/zsh/history.pre-import")" \
+  "$(cksum <"$CRASH_ROOT/state/zsh/history.pre-import")" \
   'crash recovery preserves the original pre-import backup'
 CRASH_RETRY_OUTPUT=$(HOME="$CRASH_ROOT" XDG_STATE_HOME="$CRASH_ROOT/state" \
   "$ROOT/scripts/import-history" "$CRASH_ROOT/legacy" 2>&1)
@@ -161,10 +161,10 @@ assert_eq 0 "$CRASH_RETRY_RC" 'history importer recovers after a crash'
 assert_contains "$CRASH_RETRY_OUTPUT" 'recovered' \
   'history importer reports crash recovery'
 CRASH_HISTORY=$(<"$CRASH_ROOT/state/zsh/history")
-CRASH_IMPORT_COUNT=$(grep -o 'MPZ_CRASH_IMPORTED' <<< "$CRASH_HISTORY" | wc -l)
+CRASH_IMPORT_COUNT=$(grep -o 'MPZ_CRASH_IMPORTED' <<<"$CRASH_HISTORY" | wc -l)
 assert_eq 1 "$CRASH_IMPORT_COUNT" 'crash recovery does not duplicate imported entries'
 assert_eq "$CRASH_CURRENT_CHECKSUM" \
-  "$(cksum < "$CRASH_ROOT/state/zsh/history.pre-import")" \
+  "$(cksum <"$CRASH_ROOT/state/zsh/history.pre-import")" \
   'crash recovery does not overwrite the original pre-import backup'
 if [[ -r "$CRASH_ROOT/state/zsh/.legacy-history-imported" ]]; then
   pass 'crash recovery finalizes the import marker'
@@ -172,5 +172,35 @@ else
   fail 'crash recovery finalizes the import marker'
 fi
 
+# Runtime history hook: reject any command whose raw first character is
+# whitespace, including a leading newline, while keeping visible multiline
+# commands eligible for history.
+mkdir -p "$TEMP_ROOT/hook-state/zsh"
+cat >"$TEMP_ROOT/hook-probe.zsh" <<'EOF'
+_mpz_reapply_local_override() { :; }
+source "$1" || exit 1
+typeset -a raw_args
+raw_args=(
+  ' echo MPZ_RUNTIME_SPACE'
+  $'\techo MPZ_RUNTIME_TAB'
+  $'\necho MPZ_RUNTIME_NEWLINE'
+  $'\n'
+  $'echo MPZ_RUNTIME_VISIBLE\n continuation'
+  $'echo MPZ_RUNTIME_VISIBLE_MULTI\n\techo second'
+  'echo MPZ_RUNTIME_PLAIN'
+)
+for raw in "${raw_args[@]}"; do
+  _mpz_zshaddhistory "$raw"
+  print -r -- "$?"
+done
+EOF
+HOOK_RESULTS=$(XDG_STATE_HOME="$TEMP_ROOT/hook-state" \
+  /usr/bin/zsh -f "$TEMP_ROOT/hook-probe.zsh" \
+  "$ROOT/modules/history.zsh" 2>&1)
+HOOK_RC=$?
+assert_eq 0 "$HOOK_RC" 'runtime history hook probe succeeds'
+assert_eq $'1\n1\n1\n1\n0\n0\n0' "$HOOK_RESULTS" \
+  'runtime history hook rejects leading space, tab, newline, and preserves visible multiline commands'
+
 print -r -- "history: ${PASSED} passed, ${FAILED} failed"
-(( FAILED == 0 ))
+((FAILED == 0))

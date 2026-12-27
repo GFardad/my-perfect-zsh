@@ -21,7 +21,7 @@ if (($+commands[fzf])) && [[ -r "$MPZ_VENDOR_DIR/fzf/shell/key-bindings.zsh" ]];
   # function but intentionally skips `zle -N` so fzf cannot claim Ctrl-R.
   # Register the function as a widget so the keys module can bind it as the
   # fallback when Atuin is unavailable.
-  if (($+functions[fzf - history - widget])); then
+  if (($+functions[fzf-history-widget])); then
     zle -N fzf-history-widget 2>/dev/null || true
   fi
 fi

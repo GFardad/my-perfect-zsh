@@ -25,11 +25,12 @@ setopt HIST_SAVE_NO_DUPS
 unsetopt SHARE_HISTORY
 
 # HIST_IGNORE_SPACE only covers a literal leading space. The hook closes the
-# remaining gap for tabs and other whitespace without changing ordinary
-# commands. Returning non-zero prevents Zsh from adding the logical entry.
+# remaining gap for tabs, newlines, and other whitespace without changing
+# ordinary commands. Returning non-zero prevents Zsh from adding the logical
+# entry. Inspect the raw argument so a leading newline is not lost to the
+# first-line extraction.
 _mpz_zshaddhistory() {
-  local first_line="${1%%$'\n'*}"
-  [[ "$first_line" == [[:space:]]* ]] && return 1
+  [[ "${1-}" == [[:space:]]* ]] && return 1
   return 0
 }
 
