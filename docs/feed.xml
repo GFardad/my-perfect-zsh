@@ -19,12 +19,12 @@
     <summary>Step-by-step guides for Ubuntu and Arch installation, making Zsh startup faster, and smart two-stage Tab completion.</summary>
   </entry>
   <entry>
-    <title>Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh, Prezto, Zim</title>
+    <title>Zsh startup benchmark: My Perfect ZSH vs Oh My Zsh</title>
     <link href="https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html" rel="alternate" type="text/html"/>
     <id>https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html</id>
     <published>2026-12-25T23:00:00Z</published>
     <updated>2026-12-25T23:00:00Z</updated>
-    <summary>Reproducible warm and cold startup comparison across bare Zsh, Oh My Zsh defaults, Prezto defaults, Zim, and My Perfect ZSH, with raw JSON and honest tradeoffs.</summary>
+    <summary>Reproducible warm and cold startup comparison across bare Zsh, Oh My Zsh defaults, Prezto defaults, Zim, and My Perfect ZSH, with loaded-run raw JSON and quiet reference caveats.</summary>
   </entry>
   <entry>
     <title>Zsh frameworks compared</title>
@@ -35,7 +35,55 @@
     <summary>Oh My Zsh, Prezto, Zim, zsh4humans, bare Zsh, and My Perfect ZSH compared by model, keys, startup, privacy, rollback, and platform.</summary>
   </entry>
   <entry>
-    <title>Designing a Zsh setup that starts in 50 ms</title>
+    <title>My Perfect ZSH v0.1.36</title>
+    <link href="https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.36" rel="alternate" type="text/html"/>
+    <id>https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.36</id>
+    <published>2026-12-25T22:32:28Z</published>
+    <updated>2026-12-25T22:32:28Z</updated>
+    <summary>Added a guides hub with Ubuntu, Arch, Zsh speed, and Smart Tab pages, container and Codespaces quick starts with pinned Atuin, cross-distro installer smoke CI, WSL2 notes, and release packaging refinements.</summary>
+  </entry>
+  <entry>
+    <title>Install a fast, private Zsh setup on Ubuntu</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html</id>
+    <published>2026-12-25T21:41:55Z</published>
+    <updated>2026-12-25T21:41:55Z</updated>
+    <summary>Step-by-step Ubuntu guide covering the PPA and source installs, safe .zshrc migration, Ubuntu 24.04 Atuin caveats, verification, rollback, and WSL2 notes.</summary>
+  </entry>
+  <entry>
+    <title>Install a fast, private Zsh setup on Arch Linux (AUR)</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html</id>
+    <published>2026-12-25T21:41:55Z</published>
+    <updated>2026-12-25T21:41:55Z</updated>
+    <summary>AUR and source installation steps for Arch Linux, installer package handling, verification and benchmark commands, rollback, and FAQ.</summary>
+  </entry>
+  <entry>
+    <title>How to make Zsh startup faster: measure, cache, verify</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html</id>
+    <published>2026-12-25T21:41:55Z</published>
+    <updated>2026-12-25T21:41:55Z</updated>
+    <summary>A practical Zsh startup optimization checklist: measure first, remove duplicate startup work, cut network and daemons, cache trusted tool init, and lazy-load optional tools.</summary>
+  </entry>
+  <entry>
+    <title>Smart two-stage Tab for Zsh: history fill, then completion</title>
+    <link href="https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html" rel="alternate" type="text/html"/>
+    <id>https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html</id>
+    <published>2026-12-25T21:41:55Z</published>
+    <updated>2026-12-25T21:41:55Z</updated>
+    <summary>How My Perfect ZSH's smart two-stage Tab fills the newest matching history entry first, then restores your prefix and opens completion, with guards and fallbacks.</summary>
+  </entry>
+  <entry>
+    <title>My Perfect ZSH v0.1.30</title>
+    <link href="https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30" rel="alternate" type="text/html"/>
+    <id>https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30</id>
+    <published>2026-12-25T17:38:00Z</published>
+    <updated>2026-12-25T17:38:00Z</updated>
+    <summary>Added startup deep dive, interactive Smart Tab sandbox, Nix flake, Debian/PPA metadata improvements, and contributor docs.</summary>
+  </entry>
+  <entry>
+    <title>Designing a Zsh setup that starts in 50 ms — deep dive</title>
     <link href="https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html" rel="alternate" type="text/html"/>
     <id>https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html</id>
     <published>2026-12-25T16:00:00Z</published>
@@ -49,13 +97,5 @@
     <published>2026-12-25T12:00:00Z</published>
     <updated>2026-12-25T12:00:00Z</updated>
     <summary>An honest feature comparison with Oh My Zsh plus a migration, privacy, performance, and packaging FAQ.</summary>
-  </entry>
-  <entry>
-    <title>My Perfect ZSH v0.1.30</title>
-    <link href="https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30" rel="alternate" type="text/html"/>
-    <id>https://github.com/GFardad/my-perfect-zsh/releases/tag/v0.1.30</id>
-    <published>2026-12-25T17:38:00Z</published>
-    <updated>2026-12-25T17:38:00Z</updated>
-    <summary>Added startup deep dive, interactive Smart Tab sandbox, Nix flake, Debian/PPA metadata improvements, and contributor docs.</summary>
   </entry>
 </feed>

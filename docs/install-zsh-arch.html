@@ -1,10 +1,12 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Install a fast, private Zsh setup on Arch Linux (AUR) — My Perfect ZSH</title>
-  <meta name="description" content="Install My Perfect ZSH on Arch Linux from the AUR or source, migrate safely, verify with mpz status, and roll back changes.">
+  <title>Install a fast, private Zsh setup on Arch Linux (AUR)</title>
+  <meta name="description"
+    content="Install My Perfect ZSH on Arch Linux from the AUR or source, migrate safely, verify with mpz status, and roll back changes.">
   <meta name="author" content="GFardad">
   <meta name="theme-color" content="#07110f">
   <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html">
@@ -12,10 +14,22 @@
   <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="Install a fast, private Zsh setup on Arch Linux">
-  <meta property="og:description" content="AUR and source installation steps, migration choices, verification, and rollback for My Perfect ZSH on Arch Linux.">
+  <meta property="og:title" content="Install a fast, private Zsh setup on Arch Linux (AUR)">
+  <meta property="og:description"
+    content="AUR and source installation steps, migration choices, verification, and rollback for My Perfect ZSH on Arch Linux.">
   <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html">
   <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta property="og:image:alt"
+    content="My Perfect ZSH: pinned modules, one owner for every key, smart Tab, 50 ms startup, zero network calls.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="My Perfect ZSH">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Install a fast, private Zsh setup on Arch Linux (AUR)">
+  <meta name="twitter:description"
+    content="AUR and source installation steps, migration choices, verification, and rollback for My Perfect ZSH on Arch Linux.">
+  <meta name="twitter:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -45,11 +59,13 @@
   </script>
   <link rel="stylesheet" href="assets/site.css">
 </head>
+
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="container nav">
-      <a class="brand" href="index.html" aria-label="My Perfect ZSH home"><span class="brand-mark" aria-hidden="true">&gt;_</span><span>my-perfect-zsh</span></a>
+      <a class="brand" href="index.html" aria-label="My Perfect ZSH home"><span class="brand-mark"
+          aria-hidden="true">&gt;_</span><span>my-perfect-zsh</span></a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="index.html#features">Features</a>
         <a href="index.html#keys">Keys</a>
@@ -59,7 +75,8 @@
         <a href="oh-my-zsh-alternative.html">Compare</a>
         <a href="fast-zsh-startup.html">Deep dive</a>
         <a href="zsh-benchmark.html">Benchmark</a>
-        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star on
+          GitHub</a>
       </nav>
     </div>
   </header>
@@ -67,10 +84,12 @@
   <main id="main">
     <section class="page-hero">
       <div class="container narrow">
-        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a><span aria-hidden="true">/</span><a href="guides.html">Guides</a><span aria-hidden="true">/</span><span>Arch Linux</span></nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a><span aria-hidden="true">/</span><a
+            href="guides.html">Guides</a><span aria-hidden="true">/</span><span>Arch Linux</span></nav>
         <p class="kicker">Arch Linux guide</p>
         <h1>Install a fast, private Zsh setup on Arch Linux</h1>
-        <p class="lede">Install the launcher from the AUR, let the installer detect pacman, and keep your old configuration recoverable at every step.</p>
+        <p class="lede">Install the launcher from the AUR, let the installer detect pacman, and keep your old
+          configuration recoverable at every step.</p>
         <p class="article-meta">By <a href="https://github.com/GFardad">GFardad</a> · December 2026</p>
       </div>
     </section>
@@ -79,7 +98,10 @@
       <div class="container">
         <div class="article-content">
           <h2>Option A — AUR (recommended on Arch)</h2>
-          <p>The AUR package <a href="https://aur.archlinux.org/packages/my-perfect-zsh">my-perfect-zsh</a> installs a bootstrap launcher. Running it clones the matching tagged release into <code>${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh</code> and runs its installer.</p>
+          <p>The AUR package <a href="https://aur.archlinux.org/packages/my-perfect-zsh">my-perfect-zsh</a> installs a
+            bootstrap launcher. Running it clones the matching tagged release into
+            <code>${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh</code> and runs its installer.
+          </p>
           <pre class="command-code"><code>yay -S my-perfect-zsh
 # or: paru -S my-perfect-zsh
 my-perfect-zsh
@@ -93,39 +115,58 @@ my-perfect-zsh --migration keep</code></pre>
 cd my-perfect-zsh
 ./scripts/installer
 exec zsh</code></pre>
-          <p>On Arch the installer detects <code>pacman</code> and offers to install the required and recommended packages: <code>zsh</code>, <code>git</code>, <code>atuin</code>, <code>zoxide</code>, <code>fzf</code>, <code>bat</code>, <code>eza</code>, <code>fd</code>, <code>ripgrep</code>, <code>thefuck</code>, and <code>curl</code>. Pass <code>--no-system-deps</code> if you prefer to manage packages yourself.</p>
-          <p>The installer asks how to treat an existing configuration: <code>replace</code> (back up and relink), <code>replace-plus-keys</code>, <code>replace-plus-all</code>, or <code>keep</code>. Replaced startup files are backed up with collision-proof names.</p>
+          <p>On Arch the installer detects <code>pacman</code> and offers to install the required and recommended
+            packages: <code>zsh</code>, <code>git</code>, <code>atuin</code>, <code>zoxide</code>, <code>fzf</code>,
+            <code>bat</code>, <code>eza</code>, <code>fd</code>, <code>ripgrep</code>, <code>thefuck</code>, and
+            <code>curl</code>. Pass <code>--no-system-deps</code> if you prefer to manage packages yourself.
+          </p>
+          <p>The installer asks how to treat an existing configuration: <code>replace</code> (back up and relink),
+            <code>replace-plus-keys</code>, <code>replace-plus-all</code>, or <code>keep</code>. Replaced startup files
+            are backed up with collision-proof names.
+          </p>
 
           <h2>Verify and benchmark</h2>
           <pre class="command-code"><code>mpz status
 mpz check
 ./scripts/benchmark.sh 30
-~/.local/share/my-perfect-zsh/scripts/benchmark.sh 30  # launcher installs</code></pre>
-          <p>Compare your numbers with the <a href="zsh-benchmark.html">published benchmark</a> and read the <a href="fast-zsh-startup.html">startup deep dive</a> for the design details. Startup makes zero network calls and evaluates no downloaded shell code.</p>
+${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh/scripts/benchmark.sh 30  # launcher installs</code></pre>
+          <p>Compare your numbers with the <a href="zsh-benchmark.html">published benchmark</a> and read the <a
+              href="fast-zsh-startup.html">startup deep dive</a> for the design details. Startup makes zero network
+            calls and evaluates no downloaded shell code.</p>
 
           <h2>Rollback</h2>
           <pre class="command-code"><code>mpz snapshot --label before-change
 mpz restore show latest
 mpz restore latest
 mpz uninstall</code></pre>
-          <p>Each restore previews exact changes and snapshots the state it replaces before writing, so rollback is itself reversible.</p>
+          <p>Each restore previews exact changes and snapshots the state it replaces before writing, so rollback is
+            itself reversible.</p>
 
           <h2>Arch FAQ</h2>
           <div class="faq-list">
             <article class="faq-item">
               <h3>Where does the AUR package install the checkout?</h3>
-              <p>The package installs the <code>my-perfect-zsh</code> launcher. Running it clones the matching tagged release into <code>$XDG_DATA_HOME/my-perfect-zsh</code> and runs its installer.</p>
+              <p>The package installs the <code>my-perfect-zsh</code> launcher. Running it clones the matching tagged
+                release into <code>$XDG_DATA_HOME/my-perfect-zsh</code> and runs its installer.</p>
             </article>
             <article class="faq-item">
               <h3>Which Arch packages does the installer use?</h3>
-              <p>The Arch package set is <code>zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl</code>. Use <code>--no-system-deps</code> to manage them yourself.</p>
+              <p>The Arch package set is <code>zsh git atuin zoxide fzf bat eza fd ripgrep thefuck curl</code>. Use
+                <code>--no-system-deps</code> to manage them yourself.
+              </p>
             </article>
             <article class="faq-item">
               <h3>How do I undo the installation?</h3>
-              <p>Use <code>mpz snapshot</code>/<code>mpz restore</code> for configuration rollback and <code>mpz uninstall</code> to restore startup files replaced by the repository.</p>
+              <p>Use <code>mpz snapshot</code>/<code>mpz restore</code> for configuration rollback and <code>mpz
+                  uninstall</code> to restore startup files replaced by the repository.</p>
             </article>
           </div>
-          <p>Signed tarball and <code>.deb</code> releases are also available on <a href="https://github.com/GFardad/my-perfect-zsh/releases">GitHub Releases</a>, and Nix users can run <code>nix run github:GFardad/my-perfect-zsh</code>. Next: <a href="install-zsh-ubuntu.html">Ubuntu guide</a>, <a href="make-zsh-faster.html">make Zsh faster</a>, or <a href="zsh-smart-tab.html">smart two-stage Tab</a>.</p>
+          <p>Tarball and <code>.deb</code> releases (signed when release credentials are configured) are also available
+            on <a href="https://github.com/GFardad/my-perfect-zsh/releases">GitHub Releases</a>, and Nix users can run
+            <code>nix run github:GFardad/my-perfect-zsh</code>. Next: <a href="install-zsh-ubuntu.html">Ubuntu
+              guide</a>, <a href="make-zsh-faster.html">make Zsh faster</a>, or <a href="zsh-smart-tab.html">smart
+              two-stage Tab</a>.
+          </p>
         </div>
       </div>
     </section>
@@ -133,9 +174,10 @@ mpz uninstall</code></pre>
     <section class="cta-band">
       <div class="container">
         <h2>Try it in 60 seconds.</h2>
-        <p>Install from the AUR or source, keep your old config backed up, and if it saves setup time, star the repository.</p>
+        <p>Install from the AUR or source, keep your old config backed up, and if it saves setup time, star the
+          repository.</p>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn btn-primary" href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star on GitHub</a>
           <a class="btn" href="zsh-benchmark.html">See benchmark</a>
           <a class="btn" href="fast-zsh-startup.html">Read deep dive</a>
         </div>
@@ -160,7 +202,8 @@ mpz uninstall</code></pre>
 
   <footer>
     <div class="container footer-row">
-      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a href="https://github.com/GFardad">GFardad</a></span>
+      <span>Built for Linux · MIT licensed · © 2026 My Perfect ZSH · by <a
+          href="https://github.com/GFardad">GFardad</a></span>
       <div class="footer-links">
         <a href="https://github.com/GFardad/my-perfect-zsh">GitHub</a>
         <a href="https://github.com/GFardad/my-perfect-zsh/releases">Releases</a>
@@ -171,4 +214,5 @@ mpz uninstall</code></pre>
   </footer>
   <script src="assets/site.js"></script>
 </body>
+
 </html>

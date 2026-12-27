@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My Perfect ZSH vs Oh My Zsh — fast, private Linux Zsh setup</title>
   <meta name="description"
-    content="Compare My Perfect ZSH with Oh My Zsh: pinned modules, one owner for every reserved key, smart two-stage Tab, 50 ms startup, privacy defaults, and reversible restore points.">
+    content="Compare My Perfect ZSH with Oh My Zsh: pinned modules, explicit key ownership, smart two-stage Tab, measured startup, privacy defaults, and rollback.">
   <meta name="author" content="GFardad">
   <meta name="theme-color" content="#07110f">
   <link rel="canonical" href="https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html">
@@ -19,6 +19,12 @@
     content="A Linux-first, pinned Zsh setup with explicit key ownership, privacy defaults, and reversible restore points.">
   <meta property="og:url" content="https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html">
   <meta property="og:image" content="https://gfardad.github.io/my-perfect-zsh/assets/og-card.png">
+  <meta property="og:image:alt"
+    content="My Perfect ZSH: pinned modules, one owner for every key, smart Tab, 50 ms startup, zero network calls.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="My Perfect ZSH">
+  <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="My Perfect ZSH vs Oh My Zsh">
   <meta name="twitter:description"
@@ -32,7 +38,7 @@
           "@type": "WebPage",
           "name": "My Perfect ZSH vs Oh My Zsh",
           "url": "https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html",
-          "description": "Compare My Perfect ZSH with Oh My Zsh: pinned modules, explicit key ownership, 50 ms startup, privacy defaults, and reversible restore points.",
+          "description": "Compare My Perfect ZSH with Oh My Zsh: pinned modules, explicit key ownership, measured startup, privacy defaults, and reversible restore points.",
           "inLanguage": "en",
           "author": {
             "@type": "Person",
@@ -69,7 +75,7 @@
               "name": "Is My Perfect ZSH faster than Oh My Zsh?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "My Perfect ZSH measures 50 ms warm p50 startup under its 60 ms budget on the reference machine, with zero network calls and no background gitstatus daemon. Oh My Zsh startup depends heavily on the plugins and theme you enable, so we do not publish a head-to-head benchmark."
+                "text": "It depends on what loads. In the loaded shared-host benchmark (v0.1.30, load about 20), default Oh My Zsh measured 30 ms warm p50 versus 74 ms for My Perfect ZSH; on the quiet reference run My Perfect ZSH measures 50 ms warm p50. Oh My Zsh startup varies heavily with the plugins and theme you enable. See the benchmark at https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html and measure on your own hardware."
               }
             },
             {
@@ -109,7 +115,7 @@
               "name": "How is it packaged?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or signed GitHub Release tarball and .deb artifacts."
+                "text": "Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or GitHub Release tarball and .deb artifacts (signed when release credentials are configured)."
               }
             }
           ]
@@ -138,7 +144,7 @@
         <a href="fast-zsh-startup.html">Deep dive</a>
         <a href="zsh-benchmark.html">Benchmark</a>
         <a href="https://github.com/GFardad/my-perfect-zsh/blob/main/docs/DESIGN.md">Design</a>
-        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh">
+        <a class="btn btn-primary btn-small" href="https://github.com/GFardad/my-perfect-zsh/stargazers">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.1 1.2-6.6L2.5 9.5l6.6-.9L12 2.6z" />
           </svg>
@@ -205,9 +211,12 @@
               </tr>
               <tr>
                 <th scope="row">Startup profile</th>
-                <td>50 ms warm p50 under a 60 ms budget; no animation, network calls, or gitstatus daemon at startup.
+                <td>Quiet reference 50 ms warm p50 under a 60 ms budget (74 ms in the <a
+                    href="zsh-benchmark.html">loaded comparison</a>); no animation, network calls, or gitstatus daemon
+                  at startup.
                 </td>
-                <td>Depends on the enabled plugins and theme; not benchmarked here.</td>
+                <td>Depends heavily on the plugins and theme you enable; default Oh My Zsh measured 30 ms warm p50 in
+                  the <a href="zsh-benchmark.html">loaded comparison</a>.</td>
               </tr>
               <tr>
                 <th scope="row">Privacy defaults</th>
@@ -228,7 +237,8 @@
               </tr>
               <tr>
                 <th scope="row">Packaging</th>
-                <td>Install script, Arch AUR, Ubuntu PPA, signed tarball and <code>.deb</code> releases.</td>
+                <td>Install script, Arch AUR, Ubuntu PPA, tarball and <code>.deb</code> releases (signed when release
+                  credentials are configured).</td>
                 <td>Install script and distribution packages maintained by the community.</td>
               </tr>
             </tbody>
@@ -265,9 +275,11 @@
           </article>
           <article class="faq-item">
             <h3>Is My Perfect ZSH faster than Oh My Zsh?</h3>
-            <p>My Perfect ZSH measures 50 ms warm p50 startup under its 60 ms budget on the reference machine, with zero
-              network calls and no background gitstatus daemon. Oh My Zsh startup depends heavily on the plugins and
-              theme you enable, so we do not publish a head-to-head benchmark.</p>
+            <p>It depends on what loads. In the <a href="zsh-benchmark.html">loaded shared-host benchmark</a> (v0.1.30,
+              load about 20), default Oh My Zsh measured 30 ms warm p50 versus 74 ms for My Perfect ZSH; on the quiet
+              reference run My Perfect ZSH measures 50 ms warm p50. Oh My Zsh startup varies heavily with the plugins
+              and
+              theme you enable. Measure on your own hardware.</p>
           </article>
           <article class="faq-item">
             <h3>Does it work on macOS?</h3>
@@ -294,8 +306,8 @@
           </article>
           <article class="faq-item">
             <h3>How is it packaged?</h3>
-            <p>Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or signed GitHub Release
-              tarball and <code>.deb</code> artifacts.</p>
+            <p>Clone and run the installer, or install from the Arch AUR package, Ubuntu PPA, or GitHub Release tarball
+              and <code>.deb</code> artifacts (signed when release credentials are configured).</p>
           </article>
         </div>
       </div>
@@ -308,7 +320,7 @@
           star the repository.</p>
         <div class="cta-actions">
           <a class="btn btn-primary" href="index.html#install">Install now</a>
-          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh">Star on GitHub</a>
+          <a class="btn" href="https://github.com/GFardad/my-perfect-zsh/stargazers">Star on GitHub</a>
           <a class="btn" href="https://github.com/GFardad/my-perfect-zsh/discussions">Ask a question</a>
         </div>
       </div>

@@ -8,12 +8,12 @@ Source: https://github.com/GFardad/my-perfect-zsh
 ## Pages
 
 - [Home](https://gfardad.github.io/my-perfect-zsh/): features, key ownership, performance summary, install commands, interactive Smart Tab demo.
-- [Oh My Zsh comparison and FAQ](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html): honest feature comparison and 8-question FAQ.
+- [Oh My Zsh comparison and FAQ](https://gfardad.github.io/my-perfect-zsh/oh-my-zsh-alternative.html): honest feature comparison and 8-question FAQ with loaded and quiet-reference startup context.
 - [Designing a Zsh setup that starts in 50 ms](https://gfardad.github.io/my-perfect-zsh/fast-zsh-startup.html): engineering deep dive on startup budgets, ordered modules, cached tool init, local vcs_info, privacy boundaries, and smart Tab.
-- [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html): reproducible warm/cold startup comparison vs bare Zsh, Oh My Zsh defaults, Prezto defaults, and Zim, with raw JSON.
+- [Zsh startup benchmark](https://gfardad.github.io/my-perfect-zsh/zsh-benchmark.html): reproducible loaded warm/cold comparison vs bare Zsh, Oh My Zsh defaults, Prezto defaults, and Zim, with raw JSON and quiet reference caveats.
 - [Zsh framework comparison](https://gfardad.github.io/my-perfect-zsh/zsh-framework-comparison.html): Oh My Zsh vs Prezto vs Zim vs zsh4humans vs My Perfect ZSH.
 - [Guides hub](https://gfardad.github.io/my-perfect-zsh/guides.html): install, speed, and Smart Tab guides.
-- [Install on Ubuntu](https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html): PPA and source steps, verification, rollback, FAQ.
+- [Install on Ubuntu](https://gfardad.github.io/my-perfect-zsh/install-zsh-ubuntu.html): PPA and source steps, optional-tool caveats, verification, rollback, WSL2 and FAQ.
 - [Install on Arch Linux](https://gfardad.github.io/my-perfect-zsh/install-zsh-arch.html): AUR and source steps, verification, rollback, FAQ.
 - [Make Zsh startup faster](https://gfardad.github.io/my-perfect-zsh/make-zsh-faster.html): measure, remove duplicate work, avoid startup network/daemons, cache trusted init, lazy-load tools.
 - [Smart two-stage Tab](https://gfardad.github.io/my-perfect-zsh/zsh-smart-tab.html): how history fill then completion works with guards and fallbacks.
@@ -27,23 +27,27 @@ cd my-perfect-zsh
 exec zsh
 ```
 
-- Arch Linux AUR: `yay -S my-perfect-zsh`
-- Ubuntu PPA: `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt install my-perfect-zsh`
-- Nix: `nix run github:GFardad/my-perfect-zsh`
+- Arch Linux AUR: `yay -S my-perfect-zsh && my-perfect-zsh && exec zsh`
+- Ubuntu PPA: `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt update && sudo apt install my-perfect-zsh && my-perfect-zsh && exec zsh`
+- Optional tools on Ubuntu 24.04 (`noble`): `sudo apt install zoxide fzf`. The distro has no `atuin` package; install Atuin from upstream releases (tested 18.24.8) or skip it, in which case Atuin integrations stay disabled with the fzf history fallback.
+- Nix: `nix run github:GFardad/my-perfect-zsh && exec zsh`
 - Container quick try: `podman run --rm -it ghcr.io/gfardad/my-perfect-zsh` (or `docker run --rm -it ghcr.io/gfardad/my-perfect-zsh`)
 - GitHub Codespaces: https://codespaces.new/GFardad/my-perfect-zsh
-- Signed tarball and `.deb` assets on GitHub Releases.
+- Tarball and `.deb` assets on GitHub Releases (signed when release credentials are configured).
 
 ## Key facts
 
 - Linux, Zsh 5.8+, Git; MIT license; author GFardad.
 - Reserved keys have one explicit owner enforced by `modules/keys.zsh`.
 - Smart two-stage Tab: fills newest matching history entry, then restores prefix and cursor and opens completion.
-- Startup measures 50 ms warm p50 on the quiet reference benchmark (budget 60 ms), with zero network calls and zero downloaded shell-code evaluation.
+- Startup measures 50 ms warm p50 (224 ms cold, 59 ms warm p95, 63 ms warm max) on the quiet idle 30-sample reference run documented in `AUDIT.md` (budget 60 ms); this is a quiet reference run, not a universal constant. Zero network calls and zero downloaded shell-code evaluation at startup.
+- `MPZ_FAST_STARTUP=1` measured 61–80 ms warm startup on a separate NVMe install path, not a claim of beating the 50 ms reference.
 - Atuin auto-sync and update checks are off; leading-whitespace commands are excluded from Zsh and Atuin history; `compaudit` remains enabled.
 - `mpz snapshot` / `mpz restore` provide dry-run previews and reversible rollback; every restore snapshots the state it replaces.
-- Dependency commits are pinned in `deps.lock`; releases are signed; AUR, Ubuntu PPA, and Nix flake packaging are available.
-- Benchmark caveat: on a shared 14-core host at load 18-20, full-feature warm p50 measured 74 ms; defaults for Zim (27 ms), Oh My Zsh (30 ms), and Prezto (44 ms) were faster in that run. Run `benchmarks/startup-comparison.zsh` on your own hardware.
+- Dependency commits are pinned in `deps.lock`; release artifacts are signed when release credentials are configured and publish unsigned otherwise; AUR, Ubuntu PPA, and Nix flake packaging are available.
+- Nix flake packages the launcher with Bash, coreutils, Git, and Zsh only; on NixOS install optional tools such as Atuin, zoxide, and fzf through system configuration.
+- WSL2: runs inside a WSL2 Ubuntu or Debian distribution when files stay on the Linux filesystem; best-effort and not covered by CI — preview with `--dry-run`.
+- Benchmark caveat: the published raw JSON is the loaded shared-host comparison (`v0.1.30 @ 86315f1`, 14-core host, load 18.81–20.16, 30 samples): 292 ms cold, 74 ms warm p50, 103 ms warm p95, 104 ms warm max. Defaults for Zim (27 ms), Oh My Zsh (30 ms), and Prezto (44 ms) were faster in that run. Run `benchmarks/startup-comparison.zsh` on your own hardware.
 
 ## Project files
 
