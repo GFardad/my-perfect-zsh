@@ -192,8 +192,12 @@
             JSON is the loaded shared-host comparison captured at <code>v0.1.30 @ 86315f1</code> (load 20.16 at start,
             18.81 at end), not the quiet reference run. The quiet idle reference run documented in <code>AUDIT.md</code>
             measured 224 ms cold, 50 ms warm p50, 59 ms warm p95, and 63 ms warm max across 30 samples. Git history
-            shows only minor fzf fallback registration changes to startup runtime files since v0.1.30, so treat the
-            loaded JSON as a snapshot of that release rather than a current-HEAD measurement.</p>
+            shows three minor startup-runtime changes since v0.1.30 — a scoped <code>extended_glob</code> prompt unset
+            wrapper in <code>config/p10k.zsh</code>, raw-whitespace history filtering in
+            <code>modules/history.zsh</code>, and fzf fallback widget registration in
+            <code>modules/navigation.zsh</code> — so treat the loaded JSON as a snapshot of that release rather than a
+            current-HEAD measurement.
+          </p>
 
           <h2>How to read this honestly</h2>
           <ul>
