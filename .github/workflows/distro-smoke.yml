@@ -59,3 +59,44 @@ jobs:
             ./scripts/installer --dry-run --yes --no-system-deps --no-vendor --migration keep
             ./scripts/check-syntax.sh
           '
+
+  nixos:
+    name: NixOS real container smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Flake check, build, and installer dry-run in NixOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            -w /repo \
+            nixos/nix:2.36.1 sh -eu -c '
+            git config --global --add safe.directory /repo
+            nix() {
+              command nix --extra-experimental-features "nix-command flakes" "$@"
+            }
+            nix flake check --no-build --no-write-lock-file
+            nix build .#default -o /tmp/mpz-default
+            actual=$(/tmp/mpz-default/bin/my-perfect-zsh --version)
+            expected=$(nix shell --inputs-from . nixpkgs#gnused -c ./packaging/version get)
+            if [ "$actual" != "$expected" ]; then
+              echo "version mismatch: package reported $actual, packaging/version get reported $expected" >&2
+              exit 1
+            fi
+            echo "packaged version: $actual"
+            sandbox=$(mktemp -d)
+            nix shell --inputs-from . nixpkgs#zsh nixpkgs#gnused \
+              -c env HOME="$sandbox" \
+                XDG_CONFIG_HOME="$sandbox/.config" \
+                XDG_DATA_HOME="$sandbox/.local/share" \
+                XDG_STATE_HOME="$sandbox/.local/state" \
+                XDG_CACHE_HOME="$sandbox/.cache" \
+                ./scripts/installer --dry-run --yes --no-system-deps --no-vendor --migration keep
+          '
