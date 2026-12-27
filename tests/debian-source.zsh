@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Debian source package checks: native PPA build, extraction, and upload gate.
+# Debian source package checks: 3.0 (quilt) PPA build, extraction, and upload gate.
 
 set -u
 
@@ -58,6 +58,21 @@ assert_mode() {
   assert_eq "$expected" "$actual" "$message"
 }
 
+assert_changes_checksum() {
+  local changes_file="$1"
+  local artifact="$2"
+  local message="$3"
+  local name declared actual
+  name=$(basename -- "$artifact")
+  declared=$(awk -v name="$name" '
+    /^Checksums-Sha256:/ { section = 1; next }
+    /^Checksums-Sha1:/ { section = 0 }
+    section && $3 == name { print $1; exit }
+  ' "$changes_file")
+  actual=$(sha256sum -- "$artifact" | cut -d' ' -f1)
+  assert_eq "$actual" "$declared" "$message"
+}
+
 if ! command -v dpkg-source >/dev/null 2>&1 ||
   ! command -v dpkg-genchanges >/dev/null 2>&1; then
   pass 'Debian source package skipped (dpkg-source, dpkg-genchanges, or -S support is unavailable)'
@@ -69,6 +84,12 @@ builder="$ROOT/packaging/debian/ppa"
 assert_file "$builder" 'PPA source builder exists'
 version=$("$ROOT/packaging/version" get)
 [[ -n "$version" ]] || fail 'packaging/version prints a version'
+source_version="${version}-1ubuntu1"
+if dpkg --compare-versions "$source_version" gt "${version}-1"; then
+  pass 'PPA source version is newer than the .deb version'
+else
+  fail "PPA source version '${source_version}' is newer than the .deb version '${version}-1'"
+fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mpz-debian-source.XXXXXX") || exit 1
 trap 'rm -rf -- "$tmp"' EXIT
@@ -86,15 +107,41 @@ else
   sed -n '1,20p' "$tmp/build.log" >&2
 fi
 
-dsc="$out/my-perfect-zsh_${version}.dsc"
-tarball="$out/my-perfect-zsh_${version}.tar.xz"
-changes="$out/my-perfect-zsh_${version}_source.changes"
+dsc="$out/my-perfect-zsh_${source_version}.dsc"
+orig="$out/my-perfect-zsh_${version}.orig.tar.xz"
+debian_tarball="$out/my-perfect-zsh_${source_version}.debian.tar.xz"
+changes="$out/my-perfect-zsh_${source_version}_source.changes"
 assert_file "$dsc" '.dsc is written'
-assert_file "$tarball" '.tar.xz is written'
+assert_file "$orig" '.orig.tar.xz is written'
+assert_file "$debian_tarball" '.debian.tar.xz is written'
 assert_file "$changes" '.changes is written'
-assert_contains "$(<"$dsc")" 'Format: 3.0 (native)' '.dsc uses the native format'
-assert_contains "$(<"$changes")" 'Architecture: source' '.changes is source-only'
-assert_contains "$(<"$changes")" 'Distribution: noble' 'PPA upload targets an Ubuntu series'
+if [[ -f "$dsc" ]]; then
+  assert_contains "$(<"$dsc")" 'Format: 3.0 (quilt)' '.dsc uses the 3.0 (quilt) format'
+  assert_contains "$(<"$dsc")" "Version: ${source_version}" \
+    '.dsc carries the Ubuntu source version'
+fi
+if [[ -f "$orig" ]]; then
+  expected_orig=$(printf '%s\n' \
+    "my-perfect-zsh-${version}/" \
+    "my-perfect-zsh-${version}/LICENSE" \
+    "my-perfect-zsh-${version}/packaging/" \
+    "my-perfect-zsh-${version}/packaging/my-perfect-zsh")
+  assert_eq "$expected_orig" "$(tar -tJf "$orig" | sort)" \
+    '.orig.tar.xz holds only the upstream tree'
+fi
+if [[ -f "$debian_tarball" ]]; then
+  debian_listing=$(tar -tJf "$debian_tarball")
+  assert_contains "$debian_listing" 'debian/control' \
+    '.debian.tar.xz carries debian/control'
+  assert_contains "$debian_listing" 'debian/source/format' \
+    '.debian.tar.xz carries debian/source/format'
+fi
+if [[ -f "$changes" ]]; then
+  assert_contains "$(<"$changes")" 'Architecture: source' '.changes is source-only'
+  assert_contains "$(<"$changes")" "Version: ${source_version}" \
+    '.changes carries the Ubuntu source version'
+  assert_contains "$(<"$changes")" 'Distribution: noble' 'PPA upload targets an Ubuntu series'
+fi
 
 extract="$tmp/extract"
 if [[ -f "$dsc" ]] && dpkg-source -x "$dsc" "$extract" >"$tmp/extract.log" 2>&1; then
@@ -108,11 +155,40 @@ if [[ -f "$dsc" ]] && dpkg-source -x "$dsc" "$extract" >"$tmp/extract.log" 2>&1;
     'install mapping places LICENSE in the doc directory'
   changelog_version=$(sed -n '1s/^my-perfect-zsh (\([^)]*\)).*/\1/p' \
     "$extract/debian/changelog")
-  assert_eq "$version" "$changelog_version" \
-    'changelog version matches packaging/version'
+  assert_eq "$source_version" "$changelog_version" \
+    'changelog version matches the Ubuntu source version'
 else
   fail 'source package extracts'
   sed -n '1,20p' "$tmp/extract.log" >&2
+fi
+
+# PPA_DISTRIBUTION selects the Ubuntu series while each build stays isolated.
+resolute_out="$tmp/ppa-resolute"
+if PPA_OUTPUT="$resolute_out" PPA_DISTRIBUTION=resolute \
+  "$builder" >"$tmp/resolute.log" 2>&1; then
+  pass 'PPA source package builds for resolute'
+  resolute_changes="$resolute_out/my-perfect-zsh_${source_version}_source.changes"
+  assert_file "$resolute_changes" 'resolute .changes is written'
+  if [[ -f "$resolute_changes" ]]; then
+    assert_contains "$(<"$resolute_changes")" 'Distribution: resolute' \
+      'PPA upload targets resolute'
+    assert_contains "$(<"$resolute_changes")" "Version: ${source_version}" \
+      'resolute .changes carries the Ubuntu source version'
+  fi
+else
+  fail 'PPA source package builds for resolute'
+  sed -n '1,20p' "$tmp/resolute.log" >&2
+fi
+
+workflow="$ROOT/.github/workflows/release.yml"
+assert_file "$workflow" 'release workflow exists'
+if [[ -f "$workflow" ]]; then
+  workflow_text=$(<"$workflow")
+  assert_contains "$workflow_text" 'for series in noble resolute' \
+    'release workflow uploads both noble and resolute'
+  assert_contains "$workflow_text" \
+    'PPA_OUTPUT="dist/ppa-$series" PPA_DISTRIBUTION="$series"' \
+    'release workflow isolates output and series per upload'
 fi
 
 # Build the actual binary package when the host has debhelper; this catches
@@ -128,9 +204,12 @@ if command -v dpkg-buildpackage >/dev/null 2>&1 &&
     sed -n '1,40p' "$tmp/binary.log" >&2
   fi
   built_deb=$(find "$tmp" -maxdepth 1 \
-    -name "my-perfect-zsh_${version}*_all.deb" -print -quit)
+    -name "my-perfect-zsh_${source_version}_all.deb" -print -quit)
   if [[ -n "$built_deb" ]]; then
     pass 'binary package is produced'
+    built_version=$(dpkg-deb -f "$built_deb" Version)
+    assert_eq "$source_version" "$built_version" \
+      'binary package uses the Ubuntu source version'
     contents=$(dpkg-deb -c "$built_deb")
     assert_contains "$contents" 'usr/bin/my-perfect-zsh' \
       'binary package installs the launcher'
@@ -157,8 +236,10 @@ if command -v gpg >/dev/null 2>&1; then
     if PPA_OUTPUT="$signed_out" LAUNCHPAD_PPA='' GPG_KEY_ID='' \
       "$builder" >"$tmp/signed.log" 2>&1; then
       pass 'signed PPA source package builds'
-      signed_dsc="$signed_out/my-perfect-zsh_${version}.dsc"
-      signed_changes="$signed_out/my-perfect-zsh_${version}_source.changes"
+      signed_dsc="$signed_out/my-perfect-zsh_${source_version}.dsc"
+      signed_orig="$signed_out/my-perfect-zsh_${version}.orig.tar.xz"
+      signed_debian_tarball="$signed_out/my-perfect-zsh_${source_version}.debian.tar.xz"
+      signed_changes="$signed_out/my-perfect-zsh_${source_version}_source.changes"
       assert_file "$signed_dsc" 'signed .dsc is written'
       assert_file "$signed_changes" 'signed .changes is written'
       if gpg --batch --verify "$signed_dsc" >/dev/null 2>&1; then
@@ -173,14 +254,14 @@ if command -v gpg >/dev/null 2>&1; then
       fi
       assert_contains "$(<"$signed_dsc")" 'BEGIN PGP SIGNED MESSAGE' \
         '.dsc is clearsigned in place'
-      signed_name=$(basename -- "$signed_dsc")
-      declared=$(awk -v name="$signed_name" '
-        /^Checksums-Sha256:/ { section = 1; next }
-        /^Checksums-Sha1:/ { section = 0 }
-        section && $3 == name { print $1; exit }
-      ' "$signed_changes")
-      actual=$(sha256sum -- "$signed_dsc" | cut -d' ' -f1)
-      assert_eq "$actual" "$declared" '.changes checksum covers the signed .dsc'
+      if [[ -f "$signed_dsc" && -f "$signed_changes" ]]; then
+        assert_changes_checksum "$signed_changes" "$signed_dsc" \
+          '.changes checksum covers the signed .dsc'
+        assert_changes_checksum "$signed_changes" "$signed_orig" \
+          '.changes checksum covers the orig tarball'
+        assert_changes_checksum "$signed_changes" "$signed_debian_tarball" \
+          '.changes checksum covers the debian tarball'
+      fi
       if [[ -e "$signed_dsc.asc" ]]; then
         fail 'no detached .dsc.asc is produced'
       else
@@ -253,7 +334,7 @@ rm -f -- "$shim/dput"
 # Keep the builder's runtime tools available in the synthetic PATH so the
 # missing-dput gate is what fails, even when a host's binaries are symlinks.
 for tool in awk sha256sum dirname basename date mktemp head cut \
-  dpkg-source dpkg-genchanges dpkg-parsechangelog dpkg-gencontrol dpkg-deb tar gzip xz \
+  dpkg-source dpkg-genchanges dpkg-parsechangelog dpkg-gencontrol dpkg-deb tar gzip xz unxz \
   perl bash env gpg grep sed install chmod mv cat rm mkdir cp; do
   tool_path=$(command -v "$tool") || continue
   ln -sf -- "$tool_path" "$shim/$tool"
