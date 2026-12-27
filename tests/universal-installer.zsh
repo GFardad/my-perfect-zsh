@@ -95,6 +95,7 @@ alias ll='ls -la-migrated'
 alias gs='git status-migrated'
 setopt AUTO_CD
 bindkey -M vicmd '^X^T' transpose-words
+bindkey -M menuselect '^X^N' accept-and-hold
 bindkey '^R' backward-word
 bindkey -M emacs '^R' backward-word
 bindkey '\ec' my-widget
@@ -138,6 +139,9 @@ MIGRATION_RC=$?
 assert_eq 0 "$MIGRATION_RC" 'replace-plus-all migration succeeds'
 assert_contains "$MIGRATION_OUTPUT" 'backed up' 'migration reports the backup'
 assert_contains "$MIGRATION_OUTPUT" 'migrated settings written' 'migration reports the migrated file'
+assert_contains "$MIGRATION_OUTPUT" \
+  'migration = replace + keybinds + aliases/exports/options' \
+  'replace-plus-all label names aliases, exports, and options'
 
 MIGRATED="$CASE_ROOT/xdg/my-perfect-zsh/local.d/10-migrated.zsh"
 assert_file_contains "$MIGRATED" 'export EDITOR=code-migrated' \
@@ -189,6 +193,10 @@ assert_not_contains "$(<"$MIGRATED")" "bindkey -v '^[[A' up-history" \
   'valueless-flag reserved bindkey is not written as a dead binding'
 assert_file_contains "$MIGRATED" "bindkey -M vicmd '^X^T' transpose-words" \
   'migrated file keeps a non-reserved bindkey'
+assert_file_contains "$MIGRATED" "bindkey -M menuselect '^X^N' accept-and-hold" \
+  'menuselect bindkey migrates without aborting'
+assert_not_contains "$MIGRATION_OUTPUT" 'menuselect keymap' \
+  'menuselect bindkey is never reported as a reserved-key clash'
 assert_file_not_contains "$MIGRATED" 'my-widget' \
   'widget bound to a reserved sequence does not appear in the migrated file'
 assert_file_not_contains "$MIGRATED" 'echo replaced' \
@@ -259,6 +267,64 @@ BAD_CONFIG_OUTPUT=$(run_installer "$TEMP_ROOT/migration" --yes \
 assert_contains "$BAD_CONFIG_OUTPUT" '--config must be the directory the runtime reads' \
   'a --config path the runtime would ignore is rejected'
 
+# --- Re-running the installer over its own startup links --------------------
+#
+# A second run must recognize the symlinks it created instead of backing them
+# up as if they were user configuration, and uninstall must then remove them.
+RERUN_ROOT="$TEMP_ROOT/rerun"
+mkdir -p "$RERUN_ROOT/home" "$RERUN_ROOT/xdg" "$RERUN_ROOT/xdg-cache" \
+  "$RERUN_ROOT/xdg-state" "$RERUN_ROOT/xdg-data"
+RERUN_FIRST=$(run_installer "$RERUN_ROOT" --yes --migration replace)
+assert_eq 0 "$?" 'fresh install succeeds without existing startup files'
+assert_eq "$ROOT/.zshrc" "$(readlink -- "$RERUN_ROOT/home/.zshrc")" \
+  'fresh install links ~/.zshrc'
+assert_eq "$ROOT/.zshenv" "$(readlink -- "$RERUN_ROOT/home/.zshenv")" \
+  'fresh install links ~/.zshenv'
+RERUN_SECOND=$(run_installer "$RERUN_ROOT" --yes --migration replace)
+assert_eq 0 "$?" 'second installer run over its own links succeeds'
+assert_contains "$RERUN_SECOND" 'already links to this repository' \
+  'second run recognizes its own startup links'
+assert_not_contains "$RERUN_SECOND" 'backed up' \
+  'second run does not back up its own startup links'
+typeset -a RERUN_BACKUPS
+RERUN_BACKUPS=("$RERUN_ROOT/home"/.zshrc.pre-mpz*(N)
+  "$RERUN_ROOT/home"/.zshenv.pre-mpz*(N)
+  "$RERUN_ROOT/home"/.my-perfect-zsh-backup-*(N))
+assert_eq 0 "${#RERUN_BACKUPS[@]}" \
+  'second run creates no startup backup files or directories'
+assert_file_absent "$RERUN_ROOT/xdg/my-perfect-zsh/rollback-.zshrc-path" \
+  'second run records no rollback path for ~/.zshrc'
+assert_file_absent "$RERUN_ROOT/xdg/my-perfect-zsh/rollback-.zshenv-path" \
+  'second run records no rollback path for ~/.zshenv'
+RERUN_UNINSTALL=$(HOME="$RERUN_ROOT/home" \
+  ZDOTDIR="$RERUN_ROOT/home" \
+  XDG_CONFIG_HOME="$RERUN_ROOT/xdg" \
+  XDG_CACHE_HOME="$RERUN_ROOT/xdg-cache" \
+  XDG_STATE_HOME="$RERUN_ROOT/xdg-state" \
+  XDG_DATA_HOME="$RERUN_ROOT/xdg-data" \
+  zsh "$ROOT/scripts/uninstall" 2>&1)
+assert_eq 0 "$?" 'uninstall after a reinstall succeeds'
+assert_file_absent "$RERUN_ROOT/home/.zshrc" \
+  'uninstall after a reinstall removes the ~/.zshrc link'
+assert_file_absent "$RERUN_ROOT/home/.zshenv" \
+  'uninstall after a reinstall removes the ~/.zshenv link'
+
+# --- non-interactive mode without --yes requires --migration ---------------
+NO_MIGRATION_ROOT="$TEMP_ROOT/no-migration"
+fixture_home "$NO_MIGRATION_ROOT"
+mkdir -p "$NO_MIGRATION_ROOT/xdg" "$NO_MIGRATION_ROOT/xdg-cache" \
+  "$NO_MIGRATION_ROOT/xdg-state" "$NO_MIGRATION_ROOT/xdg-data"
+NO_MIGRATION_BEFORE=$(cksum <"$NO_MIGRATION_ROOT/home/.zshrc")
+NO_MIGRATION_OUTPUT=$(run_installer "$NO_MIGRATION_ROOT")
+NO_MIGRATION_RC=$?
+assert_eq 1 "$NO_MIGRATION_RC" \
+  'non-interactive run without --yes or --migration fails closed'
+assert_contains "$NO_MIGRATION_OUTPUT" \
+  'non-interactive install requires --migration MODE or --yes' \
+  'fail-closed error explains the required flag'
+assert_eq "$NO_MIGRATION_BEFORE" "$(cksum <"$NO_MIGRATION_ROOT/home/.zshrc")" \
+  'fail-closed run leaves the startup file untouched'
+
 # --- --allow-version-drift and package-manager resilience -------------------
 #
 # These cases copy scripts/installer into a sandbox root with a fake
@@ -303,6 +369,12 @@ HELP_OUTPUT=$("$INSTALLER" --help 2>&1)
 assert_eq 0 "$?" 'installer --help succeeds'
 assert_contains "$HELP_OUTPUT" '--allow-version-drift' \
   'usage documents --allow-version-drift'
+assert_contains "$HELP_OUTPUT" 'aliases, bindkeys, exports,' \
+  'usage documents the implemented replace-plus-all carry-over'
+assert_not_contains "$HELP_OUTPUT" 'functions' \
+  'usage does not claim function migration'
+assert_contains "$HELP_OUTPUT" 'non-interactive run requires an' \
+  'usage states that non-interactive runs require --migration unless --yes'
 
 # Explicit flag: forwarded in both scripts/install invocation modes.
 DRIFT_ROOT="$TEMP_ROOT/drift-explicit"
@@ -416,6 +488,24 @@ assert_contains "$APT_OUTPUT" 'accepting distro-provided tool versions' \
   'installer explains that distro-provided tool drift is accepted'
 assert_contains "$APT_OUTPUT" 'scripts/install --check stays strict' \
   'installer notes that strict checks still warn'
+
+# An unsupported package-manager mapping (gentoo -> emerge) must not be
+# treated as an attempted install, so scripts/install stays strict.
+GENTOO_ROOT="$TEMP_ROOT/unsupported-manager"
+sandbox_installer_root "$GENTOO_ROOT"
+write_fake_install "$GENTOO_ROOT"
+mkdir -p "$GENTOO_ROOT/os"
+cat >"$GENTOO_ROOT/os/os-release" <<'EOF'
+ID=gentoo
+PRETTY_NAME="Gentoo Linux"
+EOF
+GENTOO_OUTPUT=$(sandbox_run "$GENTOO_ROOT" "$GENTOO_ROOT/os/os-release" '' \
+  --yes --migration keep)
+assert_eq 0 "$?" 'installer completes with an unsupported package-manager mapping'
+assert_contains "$GENTOO_OUTPUT" "no install command for package manager 'emerge'" \
+  'unsupported package-manager mapping warns instead of pretending to install'
+assert_file_not_contains "$GENTOO_ROOT/install.log" '--allow-version-drift' \
+  'unsupported package-manager mapping keeps scripts/install strict'
 
 # Dry-run must not invoke apt-get, apt-cache, or scripts/install.
 export MPZ_FAKE_SYSTEM_LOG="$APT_ROOT/dry-system.log"

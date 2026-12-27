@@ -358,7 +358,7 @@ fi
 
 # Exercise the bootstrap path against a local tag, without touching the network.
 tag=$(git -C "$ROOT" tag --list 'v*' --sort=v:refname 2>/dev/null | tail -n 1)
-if [[ -n "$tag" && -d "$ROOT/.git" ]]; then
+if [[ -n "$tag" ]] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   destination="$tmp/bootstrap/my-perfect-zsh"
   if MY_PERFECT_ZSH_DIR="$destination" \
     MY_PERFECT_ZSH_URL="file://$ROOT" \
