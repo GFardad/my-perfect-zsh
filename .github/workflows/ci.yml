@@ -116,6 +116,7 @@ jobs:
         env:
           PREVIOUS_REPORT: ${{ steps.previous.outputs.previous }}
         run: |
+          set +e
           set -uo pipefail
           log="$RUNNER_TEMP/benchmark.log"
           ./scripts/benchmark.sh 30 --ignore-load 2>&1 | tee "$log"
