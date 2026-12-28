@@ -185,6 +185,7 @@ else
 fi
 
 # PPA_DISTRIBUTION selects the Ubuntu series while each build stays isolated.
+sleep 1
 for series in resolute stonking; do
   series_out="$tmp/ppa-$series"
   series_version="${version}-1ppa1~${series}"
@@ -204,6 +205,13 @@ for series in resolute stonking; do
     if [[ -f "$series_dsc" ]]; then
       assert_contains "$(<"$series_dsc")" "Version: ${series_version}" \
         "$series .dsc carries the per-series source version"
+    fi
+    series_orig="$series_out/my-perfect-zsh_${version}.orig.tar.xz"
+    assert_file "$series_orig" "$series .orig.tar.xz is written"
+    if [[ -f "$orig" && -f "$series_orig" ]]; then
+      assert_eq "$(sha256sum -- "$orig" | cut -d' ' -f1)" \
+        "$(sha256sum -- "$series_orig" | cut -d' ' -f1)" \
+        "$series .orig.tar.xz matches the noble orig tarball"
     fi
   else
     fail "PPA source package builds for $series"
@@ -436,6 +444,14 @@ else
 fi
 case "${CURL_MODE:-accept}" in
   accept)
+    if [[ -s "${VERIFY_DPUT_LOG:-}" ]]; then
+      printf '{"entries": [{"source_package_version": "%s"}]}\n' \
+        "${CURL_VERSION:?}"
+    else
+      printf '{"entries": []}\n'
+    fi
+    ;;
+  published)
     printf '{"entries": [{"source_package_version": "%s"}]}\n' \
       "${CURL_VERSION:?}"
     ;;
@@ -485,6 +501,32 @@ EOF
   else
     fail 'PPA verification accepts a published source'
     sed -n '1,20p' "$tmp/verify-ok.log" >&2
+  fi
+
+  skip_out="$tmp/ppa-verify-skip"
+  skip_dput_log="$tmp/verify-skip-dput"
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$verify_shim:$PATH" \
+    CURL_ARGS_LOG="$tmp/verify-skip-args" \
+    CURL_ENV_LOG="$tmp/verify-skip-env" \
+    CURL_MODE=published CURL_VERSION="$source_version" \
+    VERIFY_DPUT_LOG="$skip_dput_log" \
+    LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=noble \
+    PPA_VERIFY_TIMEOUT_SECONDS=1 PPA_VERIFY_INTERVAL_SECONDS=0 \
+    PPA_OUTPUT="$skip_out" \
+    "$builder" >"$tmp/verify-skip.out" 2>"$tmp/verify-skip.log"; then
+    pass 'PPA retry skips an already-published series'
+    if [[ ! -e "$skip_dput_log" ]]; then
+      pass 'already-published series does not invoke dput'
+    else
+      fail 'already-published series does not invoke dput'
+    fi
+    assert_contains "$(<"$tmp/verify-skip.log")" \
+      "Launchpad already publishes my-perfect-zsh ${source_version} in noble; skipping upload" \
+      'retry reports the skipped series'
+  else
+    fail 'PPA retry skips an already-published series'
+    sed -n '1,20p' "$tmp/verify-skip.log" >&2
   fi
 
   timeout_out="$tmp/ppa-verify-timeout"
