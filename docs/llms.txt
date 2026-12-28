@@ -28,7 +28,7 @@ exec zsh
 ```
 
 - Arch Linux AUR: `yay -S my-perfect-zsh && my-perfect-zsh && exec zsh`
-- Ubuntu PPA (noble 24.04 and resolute 26.04): `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt update && sudo apt install my-perfect-zsh && my-perfect-zsh && exec zsh`
+- Ubuntu PPA (noble 24.04, resolute 26.04, and stonking 26.10): `sudo add-apt-repository ppa:gfardad/my-perfect-zsh && sudo apt update && sudo apt install my-perfect-zsh && my-perfect-zsh && exec zsh`
 - Optional tools on Ubuntu 24.04 (`noble`): `sudo apt install zoxide fzf`. The distro has no `atuin` package; install Atuin from upstream releases (tested 18.24.8) or skip it, in which case Atuin integrations stay disabled with the fzf history fallback.
 - Nix: `nix run github:GFardad/my-perfect-zsh -- --no-system-deps && exec zsh` (NixOS has no supported system package manager; install optional tools through NixOS configuration)
 - Container quick try: `podman run --rm -it ghcr.io/gfardad/my-perfect-zsh` (or `docker run --rm -it ghcr.io/gfardad/my-perfect-zsh`)
@@ -43,10 +43,12 @@ exec zsh
 - Startup measures 50 ms warm p50 (224 ms cold, 59 ms warm p95, 63 ms warm max) on the quiet idle 30-sample reference run documented in `AUDIT.md` (budget 60 ms); this is a quiet reference run, not a universal constant. Zero network calls and zero downloaded shell-code evaluation at startup.
 - `MPZ_FAST_STARTUP=1` measured 61–80 ms warm startup on a separate NVMe install path, not a claim of beating the 50 ms reference.
 - Atuin auto-sync and update checks are off; leading-whitespace commands are excluded from Zsh and Atuin history; `compaudit` remains enabled.
-- `mpz snapshot` / `mpz restore` provide dry-run previews and reversible rollback; every restore snapshots the state it replaces. Managed trees preserve symlinks and special entries: FIFOs are recreated, while sockets and device nodes are preserved only (missing ones are left untouched with a warning).
-- Dependency commits are pinned in `deps.lock`; release artifacts are signed when release credentials are configured and publish unsigned otherwise; AUR, Ubuntu PPA, and Nix flake packaging are available.
-- Nix flake packages the launcher with Bash, coreutils, Git, and Zsh only; on NixOS install optional tools such as Atuin, zoxide, and fzf through system configuration. CI runs a real NixOS container smoke with Nix 2.36.1 (`flake check --no-build`, full `nix build .#default`, launcher version check, installer dry-run).
-- WSL2: runs inside a WSL2 Ubuntu or Debian distribution when files stay on the Linux filesystem; best-effort and not covered by CI — preview with `--dry-run`.
+- `mpz snapshot` / `mpz restore` provide dry-run previews and reversible rollback; every restore snapshots the state it replaces. Manifests are allow-listed to known startup/history files and declared managed trees; `restore show` lists concrete prune targets. Managed trees preserve symlinks and special entries: FIFOs are recreated, while sockets and device nodes are preserved only (missing ones are left untouched with a warning).
+- Clipboard backend precedence: Wayland wl-copy/wl-paste -> X11 xclip -> WSL2 clip.exe + powershell.exe/pwsh.exe Get-Clipboard -Raw -> OSC 52 copy-only -> quiet no-op.
+- Dependency commits are pinned in `deps.lock`; release artifacts are signed when release credentials are configured and publish unsigned otherwise; AUR, Ubuntu PPA, and Nix flake packaging are available; published container images include provenance and SBOM attestations.
+- Nix flake packages the launcher with Bash, coreutils, Git, and Zsh only; on NixOS install optional tools such as Atuin, zoxide, and fzf through system configuration. CI runs real NixOS container smoke tests for x86_64 and aarch64 with digest-pinned Nix 2.36.1 (`flake check --no-build`, full `nix build .#default`, launcher version check, installer dry-run).
+- WSL2: runs inside a WSL2 Ubuntu or Debian distribution when files stay on the Linux filesystem; best-effort and not covered by CI — preview with `--dry-run`. Clipboard uses clip.exe and powershell.exe/pwsh.exe when available; otherwise copy may fall back to OSC 52 and paste no-ops.
+- CI weekly/manual runs publish a non-blocking startup benchmark summary and artifact, compare against the previous scheduled result, and warn on >25% p50/p95 regressions.
 - Benchmark caveat: the published raw JSON is the loaded shared-host comparison (`v0.1.30 @ 86315f1`, 14-core host, load 18.81–20.16, 30 samples): 292 ms cold, 74 ms warm p50, 103 ms warm p95, 104 ms warm max. Defaults for Zim (27 ms), Oh My Zsh (30 ms), and Prezto (44 ms) were faster in that run. Run `benchmarks/startup-comparison.zsh` on your own hardware.
 
 ## Project files

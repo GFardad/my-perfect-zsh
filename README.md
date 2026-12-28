@@ -136,7 +136,10 @@ present; because a socket or device node cannot be recreated safely, a missing
 or changed one is left untouched with a warning. The restore removes entries
 that were created after the snapshot, so it is a real revert rather than a
 partial one. `mpz restore show <id>` previews the files, symlinks, special
-entries, and per-tree entry counts. Every restore first snapshots the state it
+entries, and per-tree entry counts, and lists every concrete post-snapshot tree
+entry that will be removed. Manifests are validated against the known
+startup/history files and declared managed trees, so a crafted manifest cannot
+write or prune arbitrary paths under HOME. Every restore first snapshots the state it
 replaces, so a revert is itself reversible. The Atuin database is data rather
 than configuration, so it is captured only with `--with-atuin-db`.
 
@@ -224,12 +227,14 @@ moves the cursor to the end of the inserted text.
 
 Clipboard backend detection runs lazily on first use and is cached for the
 session (zero startup cost): Wayland (`wl-copy`/`wl-paste`) is preferred when
-`WAYLAND_DISPLAY` is set, then X11/XWayland (`xclip`), then a copy-only OSC 52
-escape to the controlling terminal (for SSH or minimal environments), and
-finally a quiet no-op if no backend is available. This precedence is internal
-to the shell. OSC 52 is copy-only and requires terminal support, so without
-`wl-paste` or `xclip` (including some SSH and WSL2 setups) paste is a quiet
-no-op.
+`WAYLAND_DISPLAY` is set, then X11/XWayland (`xclip`), then WSL2 (`clip.exe` for
+copy and `powershell.exe` or `pwsh.exe` with `Get-Clipboard -Raw` for paste when
+both commands are available), then a copy-only OSC 52 escape to the controlling
+terminal (for SSH or minimal environments), and finally a quiet no-op if no
+backend is available. This precedence is internal to the shell. OSC 52 is
+copy-only and requires terminal support, so without `wl-paste`, `xclip`, or the
+WSL commands paste is a quiet no-op. WSL paste removes one trailing Windows
+`\r\n` (or one trailing `\r`/`\n`) while keeping interior newlines intact.
 
 ### Terminal compatibility
 
@@ -240,8 +245,8 @@ relying on a chord.
 | Terminal | Status | What to expect |
 |---|---|---|
 | kitty | Checked against kitty 0.51.1 and a config with `map ctrl+shift+c copy_to_clipboard` / `map ctrl+shift+v paste_from_clipboard` | kitty consumes `Ctrl-Shift-C`/`Ctrl-Shift-V` before ZLE. The default `Alt-Shift-C`/`V`, `Ctrl-Insert`, `Alt-Insert`, and `Ctrl-Shift-Insert` bindings are not kitty defaults, so start there. To forward `Ctrl-Shift-C`/`V`, follow `config/word-motion.zsh.example` and set the overrides below. |
-| xterm / `xterm-256color` | Automated PTY and ZLE key-dispatch tests run with `TERM=xterm-256color`; no interactive xterm terminal-mapping test | The shell bindings are exercised under this `TERM`. Whether `Ctrl-Shift` chords or `Shift-Insert` reach ZLE depends on your xterm translations; use the default chords or explicit overrides. |
-| WezTerm, Ghostty, Alacritty | Not available in the environment used for these checks — unverified | Expected to forward `Alt-Shift` chords and modified arrows, while `Ctrl-Shift` chords or `Shift-Insert` may be intercepted by default. Test before relying on them and use overrides if needed. |
+| xterm / `xterm-256color` | Automated PTY and ZLE key-dispatch tests exercise copy/paste, word motion, and selection encodings with `TERM=xterm-256color`; no interactive xterm terminal-mapping test | The shell bindings are exercised under this `TERM`. Whether `Ctrl-Shift` chords or `Shift-Insert` reach ZLE depends on your xterm translations; use the default chords or explicit overrides. |
+| WezTerm, Ghostty, Alacritty | Shell-side PTY dispatch is automated and interactive startup is tested under available `wezterm`, `alacritty`, and `xterm-kitty` terminfo entries (`xterm-ghostty` is skipped when terminfo is missing). GUI terminal apps themselves remain unverified. | Expected to forward `Alt-Shift` chords and modified arrows, while `Ctrl-Shift` chords or `Shift-Insert` may be intercepted by default. Test before relying on them and use overrides if needed. |
 
 `Ctrl-Shift-C`, `Ctrl-Shift-V`, and `Shift-Insert` are not bound by default
 because terminals such as kitty intercept them before they reach ZLE.
@@ -457,9 +462,15 @@ minting another version; run the Release workflow from the Actions tab with
 commit and just republishes the existing release. `ci.yml` still runs static
 checks, the full suite, and the installer dry run for every pull request, the
 weekly schedule, and manual dispatch. The weekly and manual runs also include a
-non-blocking startup benchmark report written to the workflow step summary; it
-uses `--ignore-load` and reports the measured load alongside the numbers, so it
-is a regression signal rather than the canonical quiet reference run.
+non-blocking startup benchmark report written to the workflow step summary. It
+uploads the result as a `startup-perf` artifact, compares against the latest
+previous scheduled or manual run when one exists, shows deltas in a table with
+warnings for p50/p95 regressions over 25%, and records the measured load
+(`--ignore-load`) alongside the canonical quiet reference row, so it is a trend
+signal rather than a hard gate or the canonical quiet run. The distro smoke
+workflow also runs a real NixOS container smoke test on both `x86_64` and
+`aarch64` GitHub-hosted runners; container images are pinned by tag and digest,
+and published demo images include build provenance and SBOM attestations.
 
 CI installs the exact versions pinned in `deps.lock` (atuin 18.24.8, zoxide
 0.10.0, fzf 0.75.0) from their release archives, verifies each archive by
@@ -499,7 +510,7 @@ skips instead of failing the run:
 | `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | `packaging/sign` signs every `dist/*` artifact and attaches the armored signature as `<artifact>.asc` | artifacts publish unsigned |
 | `AUR_SSH_KEY` | `packaging/aur-publish` pushes the refreshed `packaging/aur` files after a release from `main` or a dispatch without a tag | the AUR job skips, and tag republishing leaves the AUR unchanged |
 | `MIRROR_REMOTE` (optional `MIRROR_SSH_KEY`; SSH remotes require `MIRROR_SSH_KNOWN_HOSTS`) | the `mirror` job pushes the release tag and `main` to the remote with `packaging/mirror-push` | the mirror job skips |
-| `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds and uploads the `3.0 (quilt)` source packages for Ubuntu `noble` and `resolute` with `packaging/debian/ppa` | the PPA job skips |
+| `LAUNCHPAD_PPA` plus `RELEASE_GPG_PRIVATE_KEY` (optional `RELEASE_GPG_KEY_ID`) | the `ppa` job builds and uploads the `3.0 (quilt)` source packages for Ubuntu `noble`, `resolute`, and `stonking` with `packaging/debian/ppa` and verifies Launchpad acceptance for each series | the PPA job skips |
 
 `MIRROR_SSH_KNOWN_HOSTS` contains the public `known_hosts` line for the mirror
 host. SSH mirror remotes fail closed without it instead of accepting a host key
@@ -511,16 +522,18 @@ published, so the `.asc` signatures are attached next to `.tar.gz`, `.sha256`,
 including a tag republish. The PPA job runs when the release bumped to a new
 version, and also when a tag is supplied to a manual dispatch so a failed
 upload can be retried; a tag push that merely republishes skips PPA to avoid a
-duplicate Launchpad source upload. With no secrets configured, a release still
-completes: artifacts stay unsigned, and every gated step or job posts a notice
-and skips.
+duplicate Launchpad source upload. After each upload the PPA job polls the
+Launchpad API for that series and fails if the source package is not accepted
+within 300 seconds, so a silently rejected series cannot report success. With
+no secrets configured, a release still completes: artifacts stay unsigned, and
+every gated step or job posts a notice and skips.
 
 ## Verifying releases
 
 Release artifacts are signed when the release workflow's
 `RELEASE_GPG_PRIVATE_KEY` secret is configured; without it they publish
 unsigned and the workflow posts a notice. The signed release used in this
-verification example, `v0.1.36`, includes `.sha256` checksums and `.asc`
+verification example, `v0.1.40`, includes `.sha256` checksums and `.asc`
 signatures for the source archive and the `.deb` on its GitHub release. Mirroring, AUR publication, and PPA
 upload are credential-gated in the same way (see the secrets table above).
 
@@ -538,37 +551,37 @@ gpg --keyserver keyserver.ubuntu.com --recv-keys 09787C9C541B19343E755986B60EDCF
 gpg --fingerprint B60EDCF3B17F5A4F
 ```
 
-Verify the `v0.1.36` source archive, checksum, and signatures:
+Verify the `v0.1.40` source archive, checksum, and signatures:
 
 ```sh
-base=https://github.com/GFardad/my-perfect-zsh/releases/download/v0.1.36
-for f in my-perfect-zsh-v0.1.36.tar.gz my-perfect-zsh-v0.1.36.tar.gz.sha256 \
-         my-perfect-zsh-v0.1.36.tar.gz.asc my-perfect-zsh-v0.1.36.tar.gz.sha256.asc; do
+base=https://github.com/GFardad/my-perfect-zsh/releases/download/v0.1.40
+for f in my-perfect-zsh-v0.1.40.tar.gz my-perfect-zsh-v0.1.40.tar.gz.sha256 \
+         my-perfect-zsh-v0.1.40.tar.gz.asc my-perfect-zsh-v0.1.40.tar.gz.sha256.asc; do
   curl -fsSLO "$base/$f"
 done
-sha256sum -c my-perfect-zsh-v0.1.36.tar.gz.sha256
-gpg --verify my-perfect-zsh-v0.1.36.tar.gz.sha256.asc my-perfect-zsh-v0.1.36.tar.gz.sha256
-gpg --verify my-perfect-zsh-v0.1.36.tar.gz.asc my-perfect-zsh-v0.1.36.tar.gz
+sha256sum -c my-perfect-zsh-v0.1.40.tar.gz.sha256
+gpg --verify my-perfect-zsh-v0.1.40.tar.gz.sha256.asc my-perfect-zsh-v0.1.40.tar.gz.sha256
+gpg --verify my-perfect-zsh-v0.1.40.tar.gz.asc my-perfect-zsh-v0.1.40.tar.gz
 ```
 
 The same pattern verifies the Debian package
-(`my-perfect-zsh_0.1.36-1_all.deb` with `.sha256` and `.asc` siblings). An
+(`my-perfect-zsh_0.1.40-1_all.deb` with `.sha256` and `.asc` siblings). An
 `OK` from `sha256sum -c` plus a good signature from the fingerprint above
 confirms both integrity and origin.
 
 ## Distribution packages
 
 Release tags publish a Debian package on the GitHub release, publish Ubuntu
-source packages for `noble` (24.04) and `resolute` (26.04) to
-`ppa:gfardad/my-perfect-zsh`, publish the AUR package `my-perfect-zsh`, and
+source packages for `noble` (24.04), `resolute` (26.04), and `stonking` (26.10)
+to `ppa:gfardad/my-perfect-zsh`, publish the AUR package `my-perfect-zsh`, and
 mirror the repository when configured. All packages install a bootstrap
 command rather than the configuration itself: `my-perfect-zsh` clones the
 matching tagged release into
 `${XDG_DATA_HOME:-~/.local/share}/my-perfect-zsh` and runs its installer. The
 checkout stays user-owned, so `mpz update`, restore points, and the installer
-keep working. PPA source packages use the `-1ubuntu1` revision, which sorts
-after the matching GitHub `.deb` (`-1`) so `apt upgrade` moves a manually
-installed `.deb` onto PPA updates.
+keep working. PPA source packages use per-series `-1ppa1~<series>` revisions,
+which sort after the matching GitHub `.deb` (`-1`) so `apt upgrade` moves a
+manually installed `.deb` onto PPA updates.
 
 ```sh
 # Arch Linux (AUR)
@@ -576,7 +589,7 @@ yay -S my-perfect-zsh
 my-perfect-zsh
 exec zsh
 
-# Ubuntu PPA (noble / 24.04 and resolute / 26.04)
+# Ubuntu PPA (noble/24.04, resolute/26.04, stonking/26.10)
 sudo add-apt-repository ppa:gfardad/my-perfect-zsh
 sudo apt update
 sudo apt install my-perfect-zsh
@@ -619,9 +632,10 @@ versions. `mpz check` stays strict.
 
 The flake outputs evaluate under `nix flake check --no-build
 --no-write-lock-file` on Nix 2.36.1 for `x86_64-linux` and `aarch64-linux`
-(verified with `--all-systems`). CI also runs a real NixOS container smoke test
-with `nixos/nix:2.36.1`: it evaluates the flake, performs a full
-`nix build .#default`, checks the packaged launcher version, and runs the
+(verified with `--all-systems`). CI also runs real NixOS container smoke tests
+on `x86_64` and `aarch64` runners with digest-pinned
+`nixos/nix:2.36.1`: they evaluate the flake, perform a full
+`nix build .#default`, check the packaged launcher version, and run the
 installer dry-run in a clean NixOS home with `--no-system-deps --no-vendor`.
 
 Maintainer packaging commands:
@@ -701,9 +715,12 @@ Terminal key handling and clipboard integration still depend on the terminal
 host. Windows Terminal is a common choice, but `Ctrl-Shift` chords may be
 intercepted; test the bindings under
 [Word motion and clipboard](#word-motion-and-clipboard) and use
-`MPZ_COPY_KEYS`/`MPZ_PASTE_KEYS` overrides if needed. If neither
-`wl-copy`/`wl-paste` nor `xclip` is available under WSL, copy can fall back to
-OSC 52 only when the host terminal supports it, and paste has no fallback.
+`MPZ_COPY_KEYS`/`MPZ_PASTE_KEYS` overrides if needed. When WSL interop provides
+both `clip.exe` and `powershell.exe` (or `pwsh.exe`), copy and paste use the
+Windows clipboard automatically; if those commands are unavailable, copy can
+fall back to OSC 52 only when the host terminal supports it, and paste has no
+fallback. The WSL clipboard backend is covered by shimmed shell and PTY tests,
+while a real WSL2 environment is not part of CI.
 
 If Windows programs are slow to start from the shell, or if startup feels
 sluggish, check whether the WSL2 `PATH` includes a large number of Windows
