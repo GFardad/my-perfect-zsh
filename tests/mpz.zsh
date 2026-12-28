@@ -644,10 +644,10 @@ if [[ "$SHOW_LINK_OUTPUT" != *'4 symlinks'* ]]; then
 else
   fail 'restore show counts only captured symlinks in the prune summary'
 fi
-if [[ "$SHOW_LINK_OUTPUT" != *"$SHOW_LINK_POST"* ]]; then
-  pass 'restore show does not list an unrecorded post-snapshot symlink'
+if [[ "$SHOW_LINK_OUTPUT" == *"$SHOW_LINK_POST"* ]]; then
+  pass 'restore show lists an unrecorded post-snapshot symlink as a prune target'
 else
-  fail 'restore show does not list an unrecorded post-snapshot symlink'
+  fail 'restore show lists an unrecorded post-snapshot symlink as a prune target'
 fi
 rm -f -- "$SHOW_LINK_SAME"
 mkdir -- "$SHOW_LINK_SAME"
@@ -861,7 +861,8 @@ unsafe_special_case() {
   local id="$1" rel="$2" dest="$3" type="$4" mode="$5" pattern="$6" label="$7"
   local snap="$UNSAFE_SNAPSHOTS/$id" output rc
   mkdir -p "$snap/files"
-  printf 'special\t%s\t%s\t%s\t%s\n' "$rel" "$dest" "$type" "$mode" >"$snap/manifest"
+  printf 'tree\tlocal\t%s\n' "$UNSAFE_CONFIG/my-perfect-zsh" >"$snap/manifest"
+  printf 'special\t%s\t%s\t%s\t%s\n' "$rel" "$dest" "$type" "$mode" >>"$snap/manifest"
   output=$(run_unsafe_mpz restore "$id" 2>&1)
   rc=$?
   assert_eq 1 "$rc" "$label is refused"
@@ -885,6 +886,257 @@ unsafe_special_case unsafe-outside 'local/bad-outside-fifo' \
   "$UNSAFE_OUTSIDE/bad-outside-fifo" p 600 \
   'refusing to write outside the managed roots' \
   'a special destination outside the managed roots'
+
+# Steam 20: manifests may only target the exact snapshot file paths or the
+# known snapshot trees. Every refusal happens in preflight, before the
+# pre-restore guard snapshot and before any live write.
+GUARD_HOME="$TEMP_ROOT/guard-home"
+GUARD_CONFIG="$TEMP_ROOT/guard-xdg/config"
+GUARD_STATE="$TEMP_ROOT/guard-xdg/state"
+GUARD_DATA="$TEMP_ROOT/guard-xdg/data"
+GUARD_CACHE="$TEMP_ROOT/guard-xdg/cache"
+GUARD_SNAPSHOTS="$GUARD_STATE/my-perfect-zsh/snapshots"
+mkdir -p "$GUARD_HOME/Documents" "$GUARD_CONFIG/atuin" \
+  "$GUARD_CONFIG/my-perfect-zsh" "$GUARD_CONFIG/other" "$GUARD_STATE/zsh" \
+  "$GUARD_DATA" "$GUARD_CACHE/other"
+printf 'guard live zshrc\n' >"$GUARD_HOME/.zshrc"
+printf 'guard bashrc\n' >"$GUARD_HOME/.bashrc"
+printf 'guard document\n' >"$GUARD_HOME/Documents/note.txt"
+printf 'guard history\n' >"$GUARD_STATE/zsh/history"
+run_guard_mpz() {
+  HOME="$GUARD_HOME" XDG_CONFIG_HOME="$GUARD_CONFIG" \
+    XDG_STATE_HOME="$GUARD_STATE" XDG_DATA_HOME="$GUARD_DATA" \
+    XDG_CACHE_HOME="$GUARD_CACHE" "$MPZ" "$@" 2>&1
+}
+guard_manifest() {
+  local snap="$1"
+  printf 'tree\tatuin-config\t%s\ntree\tlocal\t%s\n' \
+    "$GUARD_CONFIG/atuin" "$GUARD_CONFIG/my-perfect-zsh" >"$snap/manifest"
+}
+guard_refusal_case() {
+  local id="$1" label="$2" pattern="$3"
+  local before after output rc
+  before=$(find "$GUARD_SNAPSHOTS" -mindepth 1 -maxdepth 1 | wc -l)
+  output=$(run_guard_mpz restore "$id" 2>&1)
+  rc=$?
+  after=$(find "$GUARD_SNAPSHOTS" -mindepth 1 -maxdepth 1 | wc -l)
+  assert_eq 1 "$rc" "$label is refused"
+  assert_contains "$output" "$pattern" "$label reports the preflight refusal"
+  assert_eq "$before" "$after" "$label leaves the snapshot count unchanged"
+  assert_eq '' "$(find "$GUARD_SNAPSHOTS" -maxdepth 1 -name "*-auto-before-restore-of-$id" -print)" \
+    "$label fails before the pre-restore snapshot"
+  assert_eq 'guard live zshrc' "$(<"$GUARD_HOME/.zshrc")" \
+    "$label leaves the live startup file unchanged"
+  assert_eq 'guard bashrc' "$(<"$GUARD_HOME/.bashrc")" \
+    "$label leaves the unmanaged home file unchanged"
+  assert_eq 'guard history' "$(<"$GUARD_STATE/zsh/history")" \
+    "$label leaves the live history file unchanged"
+  assert_eq 'guard document' "$(<"$GUARD_HOME/Documents/note.txt")" \
+    "$label leaves the arbitrary home directory unchanged"
+}
+
+BAD_FILE_HOME_SNAP="$GUARD_SNAPSHOTS/bad-owned-file"
+mkdir -p "$BAD_FILE_HOME_SNAP/files/shell"
+printf 'hostile bashrc\n' >"$BAD_FILE_HOME_SNAP/files/shell/.bashrc"
+guard_manifest "$BAD_FILE_HOME_SNAP"
+printf 'file\tshell/.bashrc\t%s\t644\t%s\n' "$GUARD_HOME/.bashrc" \
+  "$(sha256sum <"$BAD_FILE_HOME_SNAP/files/shell/.bashrc" | cut -d' ' -f1)" \
+  >>"$BAD_FILE_HOME_SNAP/manifest"
+guard_refusal_case bad-owned-file \
+  'an owned file destination outside the snapshot paths' \
+  'outside the allowed snapshot paths'
+
+BAD_FILE_DOCS_SNAP="$GUARD_SNAPSHOTS/bad-home-subdir-file"
+mkdir -p "$BAD_FILE_DOCS_SNAP/files/shell"
+printf 'hostile document\n' >"$BAD_FILE_DOCS_SNAP/files/shell/note.txt"
+guard_manifest "$BAD_FILE_DOCS_SNAP"
+printf 'file\tshell/note.txt\t%s\t644\t%s\n' "$GUARD_HOME/Documents/note.txt" \
+  "$(sha256sum <"$BAD_FILE_DOCS_SNAP/files/shell/note.txt" | cut -d' ' -f1)" \
+  >>"$BAD_FILE_DOCS_SNAP/manifest"
+guard_refusal_case bad-home-subdir-file \
+  'a file under an arbitrary home subdirectory' \
+  'outside the allowed snapshot paths'
+
+BAD_FILE_TRAVERSE_SNAP="$GUARD_SNAPSHOTS/bad-tree-traversal"
+mkdir -p "$BAD_FILE_TRAVERSE_SNAP/files/shell"
+printf 'hostile traversal\n' >"$BAD_FILE_TRAVERSE_SNAP/files/shell/escape.txt"
+guard_manifest "$BAD_FILE_TRAVERSE_SNAP"
+printf 'file\tshell/escape.txt\t%s\t644\t%s\n' \
+  "$GUARD_CONFIG/my-perfect-zsh/../other/escape.txt" \
+  "$(sha256sum <"$BAD_FILE_TRAVERSE_SNAP/files/shell/escape.txt" | cut -d' ' -f1)" \
+  >>"$BAD_FILE_TRAVERSE_SNAP/manifest"
+guard_refusal_case bad-tree-traversal \
+  'a file that traverses out of a declared tree' \
+  'outside the allowed snapshot paths'
+assert_file_absent "$GUARD_CONFIG/other/escape.txt" \
+  'the refused tree traversal wrote no file'
+
+BAD_SYMLINK_SNAP="$GUARD_SNAPSHOTS/bad-symlink-dir"
+mkdir -p "$BAD_SYMLINK_SNAP/files"
+guard_manifest "$BAD_SYMLINK_SNAP"
+printf 'symlink\tlocal/escape-link\t%s\t%s\n' \
+  "$GUARD_CONFIG/other/escape-link" "$GUARD_HOME/.bashrc" \
+  >>"$BAD_SYMLINK_SNAP/manifest"
+guard_refusal_case bad-symlink-dir \
+  'a symlink under an undeclared config directory' \
+  'symlink destination outside the declared trees'
+assert_file_absent "$GUARD_CONFIG/other/escape-link" \
+  'the refused symlink under the config directory was not created'
+
+BAD_SPECIAL_SNAP="$GUARD_SNAPSHOTS/bad-special-dir"
+mkdir -p "$BAD_SPECIAL_SNAP/files"
+guard_manifest "$BAD_SPECIAL_SNAP"
+printf 'special\tlocal/escape-fifo\t%s\tp\t600\n' \
+  "$GUARD_CACHE/other/escape-fifo" >>"$BAD_SPECIAL_SNAP/manifest"
+guard_refusal_case bad-special-dir \
+  'a special entry under an undeclared cache directory' \
+  'special destination outside the declared trees'
+assert_file_absent "$GUARD_CACHE/other/escape-fifo" \
+  'the refused special entry under the cache directory was not created'
+
+BAD_TREE_HOME_SNAP="$GUARD_SNAPSHOTS/bad-tree-home"
+mkdir -p "$BAD_TREE_HOME_SNAP/files"
+printf 'tree\tlocal\t%s\n' "$GUARD_HOME/Documents" >"$BAD_TREE_HOME_SNAP/manifest"
+guard_refusal_case bad-tree-home \
+  'a tree rooted at an arbitrary home directory' \
+  'declares an unsupported tree'
+
+BAD_TREE_CONFIG_SNAP="$GUARD_SNAPSHOTS/bad-tree-config"
+mkdir -p "$BAD_TREE_CONFIG_SNAP/files"
+printf 'tree\tatuin-config\t%s\n' "$GUARD_CONFIG/other" \
+  >"$BAD_TREE_CONFIG_SNAP/manifest"
+guard_refusal_case bad-tree-config \
+  'a tree rooted at an arbitrary config directory' \
+  'declares an unsupported tree'
+
+BAD_TREE_PAIR_SNAP="$GUARD_SNAPSHOTS/bad-tree-pairing"
+mkdir -p "$BAD_TREE_PAIR_SNAP/files"
+printf 'tree\tlocal\t%s\n' "$GUARD_CONFIG/atuin" >"$BAD_TREE_PAIR_SNAP/manifest"
+guard_refusal_case bad-tree-pairing \
+  'a tree whose name does not match its destination' \
+  'declares an unsupported tree'
+
+BAD_TREE_REL_SNAP="$GUARD_SNAPSHOTS/bad-tree-rel"
+mkdir -p "$BAD_TREE_REL_SNAP/files"
+printf 'tree\t../local\t%s\n' "$GUARD_CONFIG/my-perfect-zsh" \
+  >"$BAD_TREE_REL_SNAP/manifest"
+guard_refusal_case bad-tree-rel \
+  'a tree with an unsafe name' \
+  'unsafe tree name'
+
+# A snapshot made with --with-atuin-db must restore its atuin-db tree even
+# when the restoring invocation does not pass the flag.
+ATUINDB_HOME="$TEMP_ROOT/atuindb-home"
+ATUINDB_CONFIG="$TEMP_ROOT/atuindb-xdg/config"
+ATUINDB_STATE="$TEMP_ROOT/atuindb-xdg/state"
+ATUINDB_DATA="$TEMP_ROOT/atuindb-xdg/data"
+ATUINDB_CACHE="$TEMP_ROOT/atuindb-xdg/cache"
+ATUINDB_SNAPSHOTS="$ATUINDB_STATE/my-perfect-zsh/snapshots"
+ATUINDB_TREE="$ATUINDB_DATA/atuin"
+mkdir -p "$ATUINDB_HOME" "$ATUINDB_CONFIG" "$ATUINDB_STATE/zsh" \
+  "$ATUINDB_TREE" "$ATUINDB_CACHE"
+printf '# atuindb home\n' >"$ATUINDB_HOME/.zshrc"
+printf 'db old\n' >"$ATUINDB_TREE/history.db"
+printf 'post base\n' >"$ATUINDB_TREE/keep-me"
+printf 'history old\n' >"$ATUINDB_STATE/zsh/history"
+run_atuindb_mpz() {
+  HOME="$ATUINDB_HOME" XDG_CONFIG_HOME="$ATUINDB_CONFIG" \
+    XDG_STATE_HOME="$ATUINDB_STATE" XDG_DATA_HOME="$ATUINDB_DATA" \
+    XDG_CACHE_HOME="$ATUINDB_CACHE" "$MPZ" "$@" 2>&1
+}
+run_atuindb_mpz snapshot --with-atuin-db --label db >/dev/null 2>&1
+assert_eq 0 "$?" 'a snapshot with --with-atuin-db exits successfully'
+ATUINDB_SNAP_ID=$(ls "$ATUINDB_SNAPSHOTS" 2>/dev/null | head -1)
+assert_eq 1 \
+  "$(awk -F'\t' '$1 == "tree" && $2 == "atuin-db" { n++ } END { print n + 0 }' "$ATUINDB_SNAPSHOTS/$ATUINDB_SNAP_ID/manifest")" \
+  'the snapshot records the atuin-db tree'
+printf 'db mutated\n' >"$ATUINDB_TREE/history.db"
+rm -f -- "$ATUINDB_TREE/keep-me"
+printf 'post new\n' >"$ATUINDB_TREE/post-new"
+ATUINDB_RESTORE=$(run_atuindb_mpz restore "$ATUINDB_SNAP_ID")
+assert_eq 0 "$?" 'a snapshot with atuin-db restores without --with-atuin-db'
+assert_eq 'db old' "$(<"$ATUINDB_TREE/history.db")" \
+  'the atuin-db file is restored without --with-atuin-db'
+assert_eq 'post base' "$(<"$ATUINDB_TREE/keep-me")" \
+  'a deleted atuin-db file is recreated without --with-atuin-db'
+assert_file_absent "$ATUINDB_TREE/post-new" \
+  'the atuin-db tree is pruned without --with-atuin-db'
+
+# Steam 21: `restore show` lists the concrete prune targets it would remove and
+# mirrors restore's skip rules for missing or symlinked tree roots.
+SHOW_PRUNE_HOME="$TEMP_ROOT/show-prune-home"
+SHOW_PRUNE_CONFIG="$TEMP_ROOT/show-prune-xdg/config"
+SHOW_PRUNE_STATE="$TEMP_ROOT/show-prune-xdg/state"
+SHOW_PRUNE_DATA="$TEMP_ROOT/show-prune-xdg/data"
+SHOW_PRUNE_CACHE="$TEMP_ROOT/show-prune-xdg/cache"
+SHOW_PRUNE_SNAPSHOTS="$SHOW_PRUNE_STATE/my-perfect-zsh/snapshots"
+SHOW_PRUNE_TREE="$SHOW_PRUNE_CONFIG/my-perfect-zsh"
+SHOW_PRUNE_ATUIN="$SHOW_PRUNE_CONFIG/atuin"
+SHOW_PRUNE_DB="$SHOW_PRUNE_DATA/atuin"
+SHOW_PRUNE_OUTSIDE="$TEMP_ROOT/show-prune-outside"
+mkdir -p "$SHOW_PRUNE_HOME" "$SHOW_PRUNE_TREE/local.d" \
+  "$SHOW_PRUNE_ATUIN" "$SHOW_PRUNE_DB" "$SHOW_PRUNE_STATE/zsh" \
+  "$SHOW_PRUNE_CACHE" "$SHOW_PRUNE_OUTSIDE"
+printf '# show prune home\n' >"$SHOW_PRUNE_HOME/.zshrc"
+printf 'typeset -g SHOW_PRUNE=1\n' >"$SHOW_PRUNE_TREE/local.d/10-keep.zsh"
+printf 'key = "value"\n' >"$SHOW_PRUNE_ATUIN/config.toml"
+printf 'db\n' >"$SHOW_PRUNE_DB/history.db"
+printf 'history\n' >"$SHOW_PRUNE_STATE/zsh/history"
+printf 'outside symlink target\n' >"$SHOW_PRUNE_OUTSIDE/target"
+run_show_prune_mpz() {
+  HOME="$SHOW_PRUNE_HOME" XDG_CONFIG_HOME="$SHOW_PRUNE_CONFIG" \
+    XDG_STATE_HOME="$SHOW_PRUNE_STATE" XDG_DATA_HOME="$SHOW_PRUNE_DATA" \
+    XDG_CACHE_HOME="$SHOW_PRUNE_CACHE" "$MPZ" "$@" 2>&1
+}
+run_show_prune_mpz snapshot --with-atuin-db --label prune-show >/dev/null 2>&1
+assert_eq 0 "$?" 'the snapshot for the prune preview exits successfully'
+SHOW_PRUNE_SNAP_ID=$(ls "$SHOW_PRUNE_SNAPSHOTS" 2>/dev/null | head -1)
+POST_SHOW_FILE="$SHOW_PRUNE_TREE/local.d/post file.zsh"
+POST_SHOW_NEWLINE="$SHOW_PRUNE_TREE/local.d/post"$'\n'"file.zsh"
+POST_SHOW_LINK="$SHOW_PRUNE_TREE/local.d/post-link"
+POST_SHOW_FIFO="$SHOW_PRUNE_TREE/local.d/post-fifo"
+printf 'post file\n' >"$POST_SHOW_FILE"
+printf 'post newline\n' >"$POST_SHOW_NEWLINE"
+ln -s -- "$SHOW_PRUNE_OUTSIDE/target" "$POST_SHOW_LINK"
+mkfifo -- "$POST_SHOW_FIFO"
+SHOW_PRUNE_OUTPUT=$(run_show_prune_mpz restore show "$SHOW_PRUNE_SNAP_ID")
+assert_eq 0 "$?" 'restore show with prune targets exits successfully'
+assert_contains "$SHOW_PRUNE_OUTPUT" "$POST_SHOW_FILE" \
+  'restore show lists a post-snapshot file as a prune target'
+assert_contains "$SHOW_PRUNE_OUTPUT" "$POST_SHOW_NEWLINE" \
+  'restore show lists a post-snapshot file with a newline as a prune target'
+assert_contains "$SHOW_PRUNE_OUTPUT" "$POST_SHOW_LINK" \
+  'restore show lists a post-snapshot symlink as a prune target'
+assert_contains "$SHOW_PRUNE_OUTPUT" "$POST_SHOW_FIFO" \
+  'restore show lists a post-snapshot FIFO as a prune target'
+assert_contains "$SHOW_PRUNE_OUTPUT" 'nothing extra to prune' \
+  'restore show reports no prune targets for a clean tree'
+if [[ "$SHOW_PRUNE_OUTPUT" != *"$SHOW_PRUNE_OUTSIDE/target"* ]]; then
+  pass 'restore show does not follow a post-snapshot symlink into its target'
+else
+  fail 'restore show does not follow a post-snapshot symlink into its target'
+fi
+rm -rf -- "$SHOW_PRUNE_DB"
+SHOW_PRUNE_MISSING=$(run_show_prune_mpz restore show "$SHOW_PRUNE_SNAP_ID")
+assert_eq 0 "$?" 'restore show with a missing tree root exits successfully'
+assert_contains "$SHOW_PRUNE_MISSING" 'prune skipped: destination does not exist' \
+  'restore show reports a missing tree root is skipped'
+rm -rf -- "$SHOW_PRUNE_ATUIN"
+mkdir -p "$SHOW_PRUNE_OUTSIDE/atuin"
+printf 'outside entry\n' >"$SHOW_PRUNE_OUTSIDE/atuin/outside-entry"
+ln -s -- "$SHOW_PRUNE_OUTSIDE/atuin" "$SHOW_PRUNE_ATUIN"
+SHOW_PRUNE_SYMLINK_ROOT=$(run_show_prune_mpz restore show "$SHOW_PRUNE_SNAP_ID")
+assert_eq 0 "$?" 'restore show with a symlinked tree root exits successfully'
+assert_contains "$SHOW_PRUNE_SYMLINK_ROOT" \
+  'prune skipped: destination is a symlink, not a real directory' \
+  'restore show reports a symlinked tree root is not a real directory'
+if [[ "$SHOW_PRUNE_SYMLINK_ROOT" != *"$SHOW_PRUNE_OUTSIDE/atuin/outside-entry"* ]]; then
+  pass 'restore show does not traverse a symlinked tree root'
+else
+  fail 'restore show does not traverse a symlinked tree root'
+fi
+assert_contains "$SHOW_PRUNE_SYMLINK_ROOT" 'captured: 1 files, 0 symlinks, 0 special entries' \
+  'restore show keeps the captured tree counts after prune preview changes'
 
 print -r -- "mpz: ${PASSED} passed, ${FAILED} failed"
 ((FAILED == 0))
