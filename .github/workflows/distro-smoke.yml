@@ -23,15 +23,15 @@ jobs:
       matrix:
         include:
           - name: Debian 13
-            image: debian:trixie-slim
+            image: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
           - name: Ubuntu 24.04
-            image: ubuntu:24.04
+            image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
           - name: Fedora
-            image: fedora:latest
+            image: fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
           - name: openSUSE Tumbleweed
-            image: opensuse/tumbleweed
+            image: opensuse/tumbleweed@sha256:132a1a56a2023327a8bcaabf65a689b2d9d2062c4749d8be837889d26ce29619
           - name: Arch Linux
-            image: archlinux:base
+            image: archlinux:base@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,9 +61,17 @@ jobs:
           '
 
   nixos:
-    name: NixOS real container smoke
-    runs-on: ubuntu-latest
+    name: NixOS real container smoke (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,7 +85,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/repo:ro" \
             -w /repo \
-            nixos/nix:2.36.1 sh -eu -c '
+            nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 sh -eu -c '
             git config --global --add safe.directory /repo
             nix() {
               command nix --extra-experimental-features "nix-command flakes" "$@"

@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Turn a startup benchmark log into a JSON report and Markdown summary."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from typing import Any
+
+METRIC_KEYS = ("cold_ms", "p50_ms", "p95_ms", "max_ms")
+QUIET_REFERENCE = "224/50/59/63 ms"
+REGRESSION_THRESHOLD = 0.25
+REGRESSION_KEYS = ("p50_ms", "p95_ms")
+LABELS = {
+    "cold_ms": "Cold startup",
+    "p50_ms": "Warm p50",
+    "p95_ms": "Warm p95",
+    "max_ms": "Warm max",
+}
+ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+LOAD_PATTERN = re.compile(r"^load:\s*(.+?)\s*$", re.MULTILINE)
+METRIC_PATTERNS = {
+    "cold_ms": re.compile(r"^cold:\s*(\d+)\s*ms\b", re.MULTILINE),
+    "p50_ms": re.compile(r"^warm p50:\s*(\d+)\s*ms\b", re.MULTILINE),
+    "p95_ms": re.compile(r"^warm p95:\s*(\d+)\s*ms\b", re.MULTILINE),
+    "max_ms": re.compile(r"^warm max:\s*(\d+)\s*ms\b", re.MULTILINE),
+}
+
+
+def parse_log(path: str) -> tuple[dict[str, int | None], str | None]:
+    """Extract benchmark metrics from a tests/perf.zsh log, or nulls if absent."""
+    metrics: dict[str, int | None] = {key: None for key in METRIC_KEYS}
+    load: str | None = None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return metrics, load
+    text = ANSI_PATTERN.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+    load_match = LOAD_PATTERN.search(text)
+    if load_match:
+        load = load_match.group(1).strip() or None
+    for key, pattern in METRIC_PATTERNS.items():
+        matches = pattern.findall(text)
+        if matches:
+            metrics[key] = int(matches[-1])
+    return metrics, load
+
+
+def load_previous(path: str | None) -> dict[str, Any] | None:
+    """Read a previous report JSON, returning None when it is missing or invalid."""
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data: Any = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    status = data.get("status")
+    previous: dict[str, Any] = {
+        "status": status
+        if isinstance(status, int) and not isinstance(status, bool)
+        else None,
+        "cold_ms": None,
+        "p50_ms": None,
+        "p95_ms": None,
+        "max_ms": None,
+        "load": data.get("load") if isinstance(data.get("load"), str) else None,
+        "run_id": data.get("run_id") if isinstance(data.get("run_id"), str) else None,
+        "sha": data.get("sha") if isinstance(data.get("sha"), str) else None,
+        "event": data.get("event") if isinstance(data.get("event"), str) else None,
+    }
+    for key in METRIC_KEYS:
+        value = data.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            previous[key] = value
+    return previous
+
+
+def compute_deltas(
+    current: dict[str, int | None], previous: dict[str, Any]
+) -> dict[str, int | None]:
+    deltas: dict[str, int | None] = {}
+    for key in METRIC_KEYS:
+        cur = current[key]
+        prev = previous[key]
+        deltas[key] = cur - prev if cur is not None and isinstance(prev, int) else None
+    return deltas
+
+
+def regression_warning(key: str, current: int | None, previous: Any) -> str | None:
+    if current is None or not isinstance(previous, int) or previous <= 0:
+        return None
+    change = (current - previous) / previous
+    if change > REGRESSION_THRESHOLD:
+        return (
+            f"{LABELS[key]} regressed {change:.1%} vs previous "
+            f"({previous} ms -> {current} ms, threshold {REGRESSION_THRESHOLD:.0%})"
+        )
+    return None
+
+
+def format_ms(value: int | None) -> str:
+    return f"{value} ms" if value is not None else "n/a"
+
+
+def format_delta(value: int | None) -> str:
+    if value is None:
+        return "n/a"
+    if value == 0:
+        return "0 ms"
+    return f"{value:+d} ms"
+
+
+def render_summary(report: dict[str, Any]) -> str:
+    previous = report.get("previous")
+    has_previous = isinstance(previous, dict)
+    lines = [
+        "## Startup performance trend",
+        "",
+        (
+            f"- Run: `{report.get('run_id') or 'unknown'}` on "
+            f"`{report.get('sha') or 'unknown'}` (`{report.get('event') or 'unknown'}`)"
+        ),
+        f"- Benchmark exit status: `{report.get('status')}`",
+        f"- Load: `{report.get('load') or 'unavailable'}`",
+        "",
+    ]
+    if has_previous:
+        lines.extend(
+            [
+                "| Metric | Current | Previous | Delta |",
+                "| --- | --- | --- | --- |",
+            ]
+        )
+        for key in METRIC_KEYS:
+            current_value = report.get(key)
+            previous_value = previous.get(key)
+            delta_value = previous.get("deltas", {}).get(key)
+            lines.append(
+                f"| {LABELS[key]} | {format_ms(current_value)} | "
+                f"{format_ms(previous_value)} | {format_delta(delta_value)} |"
+            )
+        lines.append(
+            f"| Canonical quiet reference (cold/p50/p95/max) | {QUIET_REFERENCE} | — | — |"
+        )
+    else:
+        lines.extend(
+            [
+                "| Metric | Current |",
+                "| --- | --- |",
+            ]
+        )
+        for key in METRIC_KEYS:
+            lines.append(f"| {LABELS[key]} | {format_ms(report.get(key))} |")
+        lines.append(
+            f"| Canonical quiet reference (cold/p50/p95/max) | {QUIET_REFERENCE} |"
+        )
+    lines.extend(
+        [
+            "",
+            (
+                "**Load caveat:** these timings were measured with `--ignore-load` on a shared "
+                "runner, so host load contention is included. Treat this report as a "
+                "non-blocking trend signal, not a hard gate."
+            ),
+        ]
+    )
+    warnings = report.get("warnings", [])
+    if isinstance(warnings, list) and warnings:
+        lines.extend(["", "### Warnings", ""])
+        for warning in warnings:
+            lines.append(f"- **Warning:** {warning}")
+    return "\n".join(lines) + "\n"
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Report startup benchmark results as JSON and Markdown."
+    )
+    parser.add_argument("--log", required=True, help="Path to the benchmark log")
+    parser.add_argument(
+        "--status", required=True, type=int, help="Benchmark exit status"
+    )
+    parser.add_argument(
+        "--json", required=True, dest="json_out", help="JSON output path"
+    )
+    parser.add_argument("--previous", help="Previous perf-report JSON for comparison")
+    parser.add_argument("--summary", help="Markdown summary output path")
+    parser.add_argument("--run-id", help="CI run identifier")
+    parser.add_argument("--sha", help="Commit SHA")
+    parser.add_argument("--event", help="Triggering event name")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    metrics, load = parse_log(args.log)
+    warnings: list[str] = []
+    if args.status != 0:
+        warnings.append(f"benchmark exited with status {args.status}")
+    if all(metrics[key] is None for key in METRIC_KEYS):
+        warnings.append(
+            f"benchmark log {args.log!r} is missing or contains no parseable metrics"
+        )
+    previous = load_previous(args.previous)
+    if previous is not None:
+        for key in REGRESSION_KEYS:
+            message = regression_warning(key, metrics[key], previous[key])
+            if message:
+                warnings.append(message)
+        previous["deltas"] = compute_deltas(metrics, previous)
+    report: dict[str, Any] = {
+        "status": args.status,
+        **metrics,
+        "load": load,
+        "run_id": args.run_id,
+        "sha": args.sha,
+        "event": args.event,
+        "warnings": warnings,
+        "previous": previous,
+    }
+    with open(args.json_out, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
+    if args.summary:
+        with open(args.summary, "w", encoding="utf-8") as handle:
+            handle.write(render_summary(report))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -63,35 +63,110 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up
         uses: ./.github/actions/setup
+      - name: Fetch previous performance artifact
+        id: previous
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          previous_dir="$RUNNER_TEMP/perf-previous"
+          mkdir -p "$previous_dir"
+          previous_path=""
+          if runs=$(gh run list --workflow ci.yml --branch main --status completed \
+            --limit 20 --json databaseId,conclusion,event); then
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              rm -rf "$previous_dir"
+              mkdir -p "$previous_dir"
+              if gh run download "$id" -n startup-perf -D "$previous_dir" >/dev/null 2>&1; then
+                found=$(find "$previous_dir" -name 'perf-result.json' -print -quit)
+                if [[ -n "$found" ]]; then
+                  previous_path=$found
+                  echo "Using previous performance result from run $id"
+                  break
+                fi
+              fi
+            done < <(jq -r --arg current "$GITHUB_RUN_ID" '
+              .[]
+              | select((.databaseId | tostring) != $current)
+              | select(.conclusion == "success")
+              | select(.event == "schedule" or .event == "workflow_dispatch")
+              | .databaseId
+            ' <<<"$runs")
+          else
+            echo "::warning::could not list previous CI runs; continuing without comparison"
+          fi
+          if [[ -z "$previous_path" ]]; then
+            echo "No previous performance artifact found; reporting without comparison"
+          fi
+          echo "previous=$previous_path" >> "$GITHUB_OUTPUT"
       - name: Run startup benchmark (non-blocking)
         continue-on-error: true
         shell: bash
+        env:
+          PREVIOUS_REPORT: ${{ steps.previous.outputs.previous }}
         run: |
           set -uo pipefail
           log="$RUNNER_TEMP/benchmark.log"
           ./scripts/benchmark.sh 30 --ignore-load 2>&1 | tee "$log"
           status=${PIPESTATUS[0]}
+          report_args=(
+            --log "$log"
+            --status "$status"
+            --json "$RUNNER_TEMP/perf-result.json"
+            --summary "$RUNNER_TEMP/perf-summary.md"
+            --run-id "$GITHUB_RUN_ID"
+            --sha "$GITHUB_SHA"
+            --event "$GITHUB_EVENT_NAME"
+          )
+          if [[ -n "${PREVIOUS_REPORT:-}" && -f "$PREVIOUS_REPORT" ]]; then
+            report_args+=(--previous "$PREVIOUS_REPORT")
+          fi
+          report_status=0
+          ./scripts/perf-report "${report_args[@]}" || report_status=$?
+          if [[ -f "$RUNNER_TEMP/perf-summary.md" ]]; then
+            cat "$RUNNER_TEMP/perf-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if (( report_status != 0 )); then
+            echo "::warning::perf-report exited with status $report_status (non-blocking scheduled report)"
+          fi
+          if [[ -f "$RUNNER_TEMP/perf-result.json" ]] &&
+            jq -e '.warnings | length > 0' "$RUNNER_TEMP/perf-result.json" >/dev/null 2>&1; then
+            while IFS= read -r warning; do
+              printf '::warning::%s\n' "$warning"
+            done < <(jq -r '.warnings[]' "$RUNNER_TEMP/perf-result.json")
+          fi
           {
-            echo '### Startup benchmark report'
             echo
-            echo "- Trigger: \`${GITHUB_EVENT_NAME}\`"
-            echo "- Benchmark exit status: \`${status}\`"
-            echo '- Load caveat: `--ignore-load` was passed, so the measurement ran regardless of'
-            echo '  shared-runner load. Treat these timings as a trend signal, not a hard gate.'
+            echo '<details><summary>Raw benchmark log</summary>'
             echo
             echo '```text'
             cat "$log"
             echo '```'
+            echo
+            echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
           if (( status != 0 )); then
             echo "::warning::benchmark.sh exited with status $status (non-blocking scheduled report)"
+            exit "$status"
           fi
-          exit "$status"
+      - name: Upload performance result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: startup-perf
+          path: ${{ runner.temp }}/perf-result.json
+          if-no-files-found: warn
 
   installer:
     name: Installer dry run
