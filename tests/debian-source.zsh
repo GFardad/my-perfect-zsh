@@ -117,7 +117,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 export GNUPGHOME="$tmp/gnupg"
 mkdir -m 700 -- "$GNUPGHOME"
 unset GPG_PRIVATE_KEY GPG_KEY_ID LAUNCHPAD_PPA PPA_DISTRIBUTION \
-  PPA_VERIFY_TIMEOUT_SECONDS PPA_VERIFY_INTERVAL_SECONDS
+  PPA_VERIFY_TIMEOUT_SECONDS PPA_VERIFY_INTERVAL_SECONDS \
+  PPA_UPLOAD_ATTEMPTS PPA_UPLOAD_RETRY_DELAY_SECONDS
 
 out="$tmp/ppa"
 if PPA_OUTPUT="$out" "$builder" >"$tmp/build.log" 2>&1; then
@@ -262,6 +263,22 @@ else
   pass 'non-integer PPA_VERIFY_INTERVAL_SECONDS is rejected'
   assert_contains "$(<"$tmp/invalid-interval.log")" 'PPA_VERIFY_INTERVAL_SECONDS' \
     'invalid interval failure names PPA_VERIFY_INTERVAL_SECONDS'
+fi
+if PPA_OUTPUT="$tmp/ppa-invalid-attempts" PPA_UPLOAD_ATTEMPTS=0 \
+  "$builder" >"$tmp/invalid-attempts.log" 2>&1; then
+  fail 'non-positive PPA_UPLOAD_ATTEMPTS is rejected'
+else
+  pass 'non-positive PPA_UPLOAD_ATTEMPTS is rejected'
+  assert_contains "$(<"$tmp/invalid-attempts.log")" 'PPA_UPLOAD_ATTEMPTS' \
+    'invalid attempts failure names PPA_UPLOAD_ATTEMPTS'
+fi
+if PPA_OUTPUT="$tmp/ppa-invalid-retry-delay" PPA_UPLOAD_RETRY_DELAY_SECONDS=soon \
+  "$builder" >"$tmp/invalid-retry-delay.log" 2>&1; then
+  fail 'non-integer PPA_UPLOAD_RETRY_DELAY_SECONDS is rejected'
+else
+  pass 'non-integer PPA_UPLOAD_RETRY_DELAY_SECONDS is rejected'
+  assert_contains "$(<"$tmp/invalid-retry-delay.log")" 'PPA_UPLOAD_RETRY_DELAY_SECONDS' \
+    'invalid retry delay failure names PPA_UPLOAD_RETRY_DELAY_SECONDS'
 fi
 
 # Build the actual binary package when the host has debhelper; this catches
@@ -531,6 +548,60 @@ EOF
   else
     fail 'PPA retry skips an already-published series'
     sed -n '1,20p' "$tmp/verify-skip.log" >&2
+  fi
+
+  retry_shim="$tmp/retry-shim"
+  mkdir -p -- "$retry_shim"
+  cat >"$retry_shim/dput" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${RETRY_DPUT_LOG:?}"
+count=$(wc -l <"$RETRY_DPUT_LOG")
+if [[ "${RETRY_DPUT_MODE:-once}" == always || "$count" -eq 1 ]]; then
+  printf '550 Requested action not taken: internal server error\n' >&2
+  exit 3
+fi
+exit 0
+EOF
+  chmod 755 -- "$retry_shim/dput"
+
+  retry_once_out="$tmp/ppa-retry-once"
+  retry_once_dput="$tmp/retry-once-dput"
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$retry_shim:$PATH" \
+    RETRY_DPUT_LOG="$retry_once_dput" RETRY_DPUT_MODE=once \
+    LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=stonking \
+    PPA_UPLOAD_ATTEMPTS=3 PPA_UPLOAD_RETRY_DELAY_SECONDS=0 \
+    PPA_OUTPUT="$retry_once_out" \
+    "$builder" >"$tmp/retry-once.out" 2>"$tmp/retry-once.log"; then
+    pass 'transient dput failure is retried'
+    assert_eq '2' "$(wc -l <"$retry_once_dput" | tr -d ' ')" \
+      'transient upload retries once before succeeding'
+    assert_contains "$(<"$tmp/retry-once.log")" \
+      'dput attempt 1/3 failed for stonking; retrying in 0s' \
+      'retry reports the failed upload attempt'
+    assert_contains "$(<"$retry_once_dput")" '-f' \
+      'retry uses dput --force after a failed attempt'
+  else
+    fail 'transient dput failure is retried'
+    sed -n '1,20p' "$tmp/retry-once.log" >&2
+  fi
+
+  retry_fail_out="$tmp/ppa-retry-fail"
+  retry_fail_dput="$tmp/retry-fail-dput"
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$retry_shim:$PATH" \
+    RETRY_DPUT_LOG="$retry_fail_dput" RETRY_DPUT_MODE=always \
+    LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=stonking \
+    PPA_UPLOAD_ATTEMPTS=2 PPA_UPLOAD_RETRY_DELAY_SECONDS=0 \
+    PPA_OUTPUT="$retry_fail_out" \
+    "$builder" >"$tmp/retry-fail.out" 2>"$tmp/retry-fail.log"; then
+    fail 'dput upload failure after all attempts fails'
+  else
+    pass 'dput upload failure after all attempts fails'
+    assert_eq '2' "$(wc -l <"$retry_fail_dput" | tr -d ' ')" \
+      'upload stops after configured attempts'
+    assert_contains "$(<"$tmp/retry-fail.log")" 'after 2 attempts' \
+      'exhausted upload retries report the attempt count'
   fi
 
   timeout_out="$tmp/ppa-verify-timeout"
