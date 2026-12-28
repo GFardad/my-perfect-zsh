@@ -269,13 +269,15 @@ jobs:
     needs: release
     if: needs.release.outputs.bump == 'true' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     env:
       LAUNCHPAD_PPA: ${{ secrets.LAUNCHPAD_PPA }}
       GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
       GPG_KEY_ID: ${{ secrets.RELEASE_GPG_KEY_ID }}
+      PPA_VERIFY_TIMEOUT_SECONDS: "300"
+      PPA_VERIFY_INTERVAL_SECONDS: "10"
     steps:
       - name: Check for PPA credentials
         id: gate
@@ -307,7 +309,7 @@ jobs:
         if: steps.gate.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          for series in noble resolute; do
+          for series in noble resolute stonking; do
             PPA_OUTPUT="dist/ppa-$series" PPA_DISTRIBUTION="$series" \
               ./packaging/debian/ppa
           done
