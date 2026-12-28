@@ -526,11 +526,11 @@ duplicate Launchpad source upload. Each series upload reuses one deterministic
 orig tarball (`--mtime` normalized) because Launchpad stores it once per PPA
 across series; a mismatched copy is rejected later by Launchpad. Already
 published series are skipped before `dput`, so retrying a partially failed
-upload is safe. After each upload the PPA job polls the Launchpad API for that
-series and fails if the source package is not accepted within 300 seconds, so
-a silently rejected series cannot report success. With no secrets configured,
-a release still completes: artifacts stay unsigned, and every gated step or
-job posts a notice and skips.
+upload is safe. After each upload the PPA job polls the uncached Launchpad
+API for that series and fails if the source package is not accepted within 300
+seconds, so a cached empty response or a silently rejected series cannot report
+success. With no secrets configured, a release still completes: artifacts stay
+unsigned, and every gated step or job posts a notice and skips.
 
 ## Verifying releases
 

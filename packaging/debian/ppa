@@ -247,6 +247,8 @@ if [[ -n "$PPA" ]]; then
   source_published() {
     local response
     response=$(curl --silent --show-error --fail --get \
+      --header 'Cache-Control: no-cache' \
+      --header 'Pragma: no-cache' \
       --data-urlencode 'ws.op=getPublishedSources' \
       --data-urlencode 'exact_match=true' \
       --data-urlencode "source_name=$PACKAGE" \
