@@ -32,8 +32,13 @@
 # they reach ZLE. Copy/paste default to chords terminals forward cleanly.
 #
 # Clipboard backend selection is lazy (zero startup cost) and cached on first
-# use: Wayland (wl-copy/wl-paste) -> X11/XWayland (xclip) -> OSC 52 escape
-# (copy-only fallback over SSH or without local clipboard tools) -> quiet no-op.
+# use: Wayland (wl-copy/wl-paste) -> X11/XWayland (xclip) -> WSL2
+# (clip.exe + powershell.exe, or pwsh.exe when powershell.exe is absent)
+# -> OSC 52 escape (copy-only fallback over SSH or without local clipboard
+# tools) -> quiet no-op. The WSL2 backend is used only when both copy and
+# paste commands are available; paste runs
+#   <powershell> -NoProfile -NonInteractive -Command 'Get-Clipboard -Raw'
+# and trims one trailing CRLF, CR, or LF from the result.
 #
 # Machine-local seams (set before this module runs):
 #   MPZ_WORD_MOTION=0   disable this entire module (motion, selection, clipboard)
@@ -41,7 +46,10 @@
 #   MPZ_COPY_KEYS       array/string of key sequences for mpz-copy-region
 #   MPZ_PASTE_KEYS      array/string of key sequences for mpz-paste-clipboard
 #   MPZ_CLIPBOARD_WL_COPY, MPZ_CLIPBOARD_WL_PASTE, MPZ_CLIPBOARD_XCLIP,
-#   MPZ_CLIPBOARD_TTY   explicit tool/tty paths (for overrides or tests)
+#   MPZ_CLIPBOARD_WSL_COPY, MPZ_CLIPBOARD_WSL_PASTE, MPZ_CLIPBOARD_TTY
+#                       explicit tool/tty paths (for overrides or tests);
+#                       WSL defaults are clip.exe for copy and
+#                       powershell.exe then pwsh.exe for paste
 
 if [[ "${MPZ_WORD_MOTION:-1}" == 0 ]]; then
   return 0
@@ -290,6 +298,27 @@ if [[ "${MPZ_CLIPBOARD:-1}" != 0 ]]; then
       return 0
     fi
 
+    local wsl_copy_bin='' wsl_paste_bin=''
+    if _mpz_clip_find_cmd "${MPZ_CLIPBOARD_WSL_COPY:-}" clip.exe; then
+      wsl_copy_bin="$REPLY"
+      if [[ -n "${MPZ_CLIPBOARD_WSL_PASTE:-}" ]]; then
+        if _mpz_clip_find_cmd "$MPZ_CLIPBOARD_WSL_PASTE" powershell.exe; then
+          wsl_paste_bin="$REPLY"
+        fi
+      elif _mpz_clip_find_cmd '' powershell.exe; then
+        wsl_paste_bin="$REPLY"
+      elif _mpz_clip_find_cmd '' pwsh.exe; then
+        wsl_paste_bin="$REPLY"
+      fi
+      if [[ -n "$wsl_paste_bin" ]]; then
+        _MPZ_CLIP_BACKEND='wsl'
+        _MPZ_CLIP_COPY_BIN="$wsl_copy_bin"
+        _MPZ_CLIP_PASTE_BIN="$wsl_paste_bin"
+        REPLY=''
+        return 0
+      fi
+    fi
+
     local tty="${MPZ_CLIPBOARD_TTY:-/dev/tty}"
     if [[ "${TERM:-dumb}" != dumb && -w "$tty" ]] && (( $+commands[base64] )); then
       _MPZ_CLIP_BACKEND='osc52'
@@ -316,6 +345,9 @@ if [[ "${MPZ_CLIPBOARD:-1}" != 0 ]]; then
         ;;
       xclip)
         print -rn -- "$payload" | "$_MPZ_CLIP_COPY_BIN" -selection clipboard -in >/dev/null 2>&1
+        ;;
+      wsl)
+        print -rn -- "$payload" | "$_MPZ_CLIP_COPY_BIN" >/dev/null 2>&1
         ;;
       osc52)
         local tty="${MPZ_CLIPBOARD_TTY:-/dev/tty}" b64=''
@@ -355,6 +387,16 @@ if [[ "${MPZ_CLIPBOARD:-1}" != 0 ]]; then
         )
         rc=$?
         ;;
+      wsl)
+        raw=$(
+          "$_MPZ_CLIP_PASTE_BIN" -NoProfile -NonInteractive \
+            -Command 'Get-Clipboard -Raw' 2>/dev/null
+          rc=$?
+          print -n -- .
+          exit $rc
+        )
+        rc=$?
+        ;;
       *)
         # OSC 52 clipboard read is disabled by default in most terminals for
         # security and cannot be queried synchronously inside ZLE without
@@ -365,8 +407,14 @@ if [[ "${MPZ_CLIPBOARD:-1}" != 0 ]]; then
 
     (( rc == 0 )) || return $rc
     raw=${raw%.}
-    # Strip only a single trailing newline; preserve interior and extra newlines.
-    REPLY=${raw%$'\n'}
+    # Strip only a single trailing line ending; preserve interior newlines.
+    # Windows Get-Clipboard -Raw returns CRLF, while native tools return LF.
+    if [[ "$raw" == *$'\r\n' ]]; then
+      raw=${raw%$'\r\n'}
+    elif [[ "$raw" == *$'\n' || "$raw" == *$'\r' ]]; then
+      raw=${raw%?}
+    fi
+    REPLY=$raw
     return 0
   }
 

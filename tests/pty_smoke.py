@@ -112,9 +112,288 @@ def wait_for_file(path: pathlib.Path, needle: bytes, timeout: float = 5.0) -> by
     )
 
 
+TERM_CANDIDATES = ("xterm-kitty", "wezterm", "xterm-ghostty", "alacritty")
+
+
+def terminfo_available(term: str) -> bool:
+    infocmp = shutil.which("infocmp")
+    if infocmp is not None:
+        result = subprocess.run(
+            [infocmp, term],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+        return result.returncode == 0
+    first = term[:1]
+    if not first:
+        return False
+    bases = [
+        pathlib.Path(path)
+        for path in (
+            "/etc/terminfo",
+            "/lib/terminfo",
+            "/usr/share/terminfo",
+            "/usr/lib/terminfo",
+            "/usr/local/share/terminfo",
+        )
+    ]
+    bases.append(pathlib.Path.home() / ".terminfo")
+    terminfo_dir = os.environ.get("TERMINFO")
+    if terminfo_dir:
+        bases.append(pathlib.Path(terminfo_dir))
+    for base in bases:
+        if (base / first / term).is_file() or (
+            base / f"{ord(first):x}" / term
+        ).is_file():
+            return True
+    return False
+
+
+def run_word_motion_pty() -> None:
+    """Exercise real ZLE dispatch of documented terminal key encodings."""
+    with tempfile.TemporaryDirectory(prefix="mpz-wm-pty-") as temp_name:
+        temp = pathlib.Path(temp_name)
+        home = temp / "home"
+        zdot = temp / "zdot"
+        bin_dir = temp / "bin"
+        for directory in (home, zdot, bin_dir):
+            directory.mkdir(parents=True)
+        store = temp / "clipboard.store"
+        state_file = temp / "zle.state"
+
+        wl_copy = bin_dir / "wl-copy"
+        wl_copy.write_text(
+            '#!/bin/sh\ncat > "$MPZ_TEST_CLIP_STORE"\n',
+            encoding="utf-8",
+        )
+        wl_copy.chmod(0o755)
+        wl_paste = bin_dir / "wl-paste"
+        wl_paste.write_text(
+            "#!/bin/sh\n"
+            'if [ "${1-}" != "--no-newline" ]; then exit 2; fi\n'
+            '[ -f "$MPZ_TEST_CLIP_STORE" ] || exit 1\n'
+            'cat "$MPZ_TEST_CLIP_STORE"\n',
+            encoding="utf-8",
+        )
+        wl_paste.chmod(0o755)
+
+        word_motion = ROOT / "modules" / "word-motion.zsh"
+        (zdot / ".zshrc").write_text(
+            "PS1='MPZ_WM> '\n"
+            "bindkey -e\n"
+            f'source "{word_motion}"\n'
+            "_pty_dump_zle() {\n"
+            '  print -r -- "${BUFFER}|${CURSOR}|${REGION_ACTIVE:-0}|${MARK:-0}"'
+            ' > "$MPZ_PTY_ZLE_STATE"\n'
+            "}\n"
+            "zle -N _pty_dump_zle\n"
+            "for keymap in emacs viins main; do\n"
+            "  bindkey -M \"$keymap\" '^X^D' _pty_dump_zle\n"
+            "done\n",
+            encoding="utf-8",
+        )
+
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "HOME": str(home),
+                "ZDOTDIR": str(zdot),
+                "XDG_CONFIG_HOME": str(temp / "config"),
+                "XDG_CACHE_HOME": str(temp / "cache"),
+                "XDG_STATE_HOME": str(temp / "state"),
+                "XDG_DATA_HOME": str(temp / "data"),
+                "PATH": f"{bin_dir}:{environment.get('PATH', '/usr/bin:/bin')}",
+                "TERM": "xterm-256color",
+                "WAYLAND_DISPLAY": "wayland-test",
+                "MPZ_CLIPBOARD_WL_COPY": str(wl_copy),
+                "MPZ_CLIPBOARD_WL_PASTE": str(wl_paste),
+                "MPZ_TEST_CLIP_STORE": str(store),
+                "MPZ_PTY_ZLE_STATE": str(state_file),
+            }
+        )
+
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(ROOT)
+            os.execve(ZSH, [ZSH, "-d", "-i"], environment)
+
+        output = bytearray()
+        try:
+            read_until(fd, output, b"MPZ_WM> ", timeout=STARTUP_TIMEOUT)
+            drain(fd, output, 0.05)
+
+            def clear_buffer() -> None:
+                # Left arrow deactivates any active region; ^E then ^U clears
+                # the line from the end so the next probe starts from scratch.
+                os.write(fd, b"\x1b[D\x05\x15")
+
+            def set_buffer(text: str) -> None:
+                clear_buffer()
+                os.write(fd, text.encode("utf-8"))
+
+            def dump_state() -> str:
+                state_file.unlink(missing_ok=True)
+                os.write(fd, b"\x18\x04")
+                content = wait_for_file(state_file, b"|", timeout=5.0)
+                return content.decode("utf-8").rstrip("\n")
+
+            def assert_state(expected: str, label: str) -> None:
+                actual = dump_state()
+                if actual != expected:
+                    raise PtyFailure(
+                        f"{label}: expected state {expected!r}, got {actual!r}"
+                    )
+
+            copy_sequences = (
+                (b"\x1bC", "Alt-Shift-C"),
+                (b"\x1b[2;5~", "Ctrl-Insert"),
+                (b"\x1b[27;4;67~", "modifyOtherKeys copy"),
+                (b"\x1b[99;4u", "CSI-u copy"),
+            )
+            paste_sequences = (
+                (b"\x1bV", "Alt-Shift-V"),
+                (b"\x1b[2;6~", "Ctrl-Shift-Insert"),
+                (b"\x1b[27;4;86~", "modifyOtherKeys paste"),
+                (b"\x1b[118;4u", "CSI-u paste"),
+            )
+
+            # Select the last word with Alt-Shift-Left, then feed every copy
+            # spelling; each must write exactly the selected text and preserve
+            # buffer, cursor, mark, and active selection.
+            set_buffer("echo alpha beta")
+            os.write(fd, b"\x1b[1;6D")
+            assert_state("echo alpha beta|11|1|15", "Alt-Shift-Left word selection")
+            for sequence, label in copy_sequences:
+                store.unlink(missing_ok=True)
+                os.write(fd, sequence)
+                content = wait_for_file(store, b"beta", timeout=5.0)
+                if content != b"beta":
+                    raise PtyFailure(
+                        f"{label} wrote {content!r} to clipboard, want b'beta'"
+                    )
+                assert_state("echo alpha beta|11|1|15", f"{label} state")
+
+            # Every paste spelling must insert the clipboard at the cursor.
+            for sequence, label in paste_sequences:
+                store.write_bytes(b"PASTED")
+                set_buffer("[]")
+                os.write(fd, b"\x1b[D")  # cursor between brackets
+                os.write(fd, sequence)
+                assert_state("[PASTED]|7|0|0", f"{label} pasted buffer")
+
+            # Ctrl-Left/Right move over the non-blank word rule.
+            set_buffer("echo foo/bar baz")
+            for sequence, expected, label in (
+                (b"\x1b[1;5D", "echo foo/bar baz|13|0|0", "Ctrl-Left #1"),
+                (b"\x1b[1;5D", "echo foo/bar baz|5|0|0", "Ctrl-Left #2"),
+                (b"\x1b[1;5D", "echo foo/bar baz|0|0|0", "Ctrl-Left #3"),
+                (b"\x1b[1;5C", "echo foo/bar baz|4|0|0", "Ctrl-Right #1"),
+                (b"\x1b[1;5C", "echo foo/bar baz|12|0|0", "Ctrl-Right #2"),
+                (b"\x1b[1;5C", "echo foo/bar baz|16|0|0", "Ctrl-Right #3"),
+            ):
+                os.write(fd, sequence)
+                assert_state(expected, label)
+
+            # Alt-Shift-Right/Left grow and shrink a word selection.
+            set_buffer("echo foo/bar baz")
+            os.write(fd, b"\x01")
+            os.write(fd, b"\x1b[1;6C")
+            assert_state("echo foo/bar baz|4|1|0", "Alt-Shift-Right word selection")
+            os.write(fd, b"\x1b[1;6C")
+            assert_state("echo foo/bar baz|12|1|0", "Alt-Shift-Right extends selection")
+            os.write(fd, b"\x1b[1;6D")
+            assert_state("echo foo/bar baz|5|1|0", "Alt-Shift-Left shrinks selection")
+
+            clear_buffer()
+            os.write(fd, b"exit\r")
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    waited_pid, _status = os.waitpid(pid, os.WNOHANG)
+                except ChildProcessError:
+                    pid = 0
+                    break
+                if waited_pid == pid:
+                    pid = 0
+                    break
+                drain(fd, output, 0.05)
+            if pid:
+                terminate(pid)
+                pid = 0
+                raise PtyFailure("word-motion interactive shell did not exit")
+        except PtyFailure as error:
+            raise PtyFailure(
+                f"{error}; word-motion PTY output tail: {bytes(output)[-2000:]!r}"
+            ) from error
+        finally:
+            if pid:
+                terminate(pid)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    print("ok - PTY word-motion key dispatch and clipboard shim")
+
+
+def check_term_startup(term: str, environment: dict[str, str]) -> None:
+    if not terminfo_available(term):
+        print(f"ok - skipped TERM={term} interactive startup (terminfo missing)")
+        return
+    term_environment = environment.copy()
+    term_environment["TERM"] = term
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(ROOT)
+        os.execve(ZSH, [ZSH, "-il"], term_environment)
+    output = bytearray()
+    try:
+        os.write(fd, b'print -r -- PTY""_TERM_START\r')
+        read_until(fd, output, b"PTY_TERM_START", timeout=STARTUP_TIMEOUT)
+        drain(fd, output, 0.1)
+        text = bytes(output)
+        for marker in (
+            b"can't find terminal",
+            b"unknown terminal",
+            b"terminfo",
+            b"tput:",
+            b"zsh: ",
+        ):
+            if marker in text:
+                raise PtyFailure(
+                    f"TERM={term} startup emitted diagnostic {marker!r}: "
+                    f"{text[-1000:]!r}"
+                )
+        os.write(fd, b"exit\r")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                waited_pid, _status = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pid = 0
+                break
+            if waited_pid == pid:
+                pid = 0
+                break
+            drain(fd, output, 0.05)
+        if pid:
+            terminate(pid)
+            pid = 0
+            raise PtyFailure(f"TERM={term} interactive shell did not exit")
+    finally:
+        if pid:
+            terminate(pid)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    print(f"ok - TERM={term} interactive startup")
+
+
 def main() -> int:
     if not os.access(ZSH, os.X_OK):
         raise PtyFailure(f"zsh is not executable: {ZSH}")
+    run_word_motion_pty()
 
     with tempfile.TemporaryDirectory(prefix="mpz-pty-") as temp_name:
         temp = pathlib.Path(temp_name)
@@ -510,6 +789,9 @@ print -r -- PTY_PROBE_READY
                 raise PtyFailure("ordinary command is missing from final Atuin history")
             if "MPZ_PRIVACY_FLUSH_MARKER" not in final_atuin_history:
                 raise PtyFailure("post-secret sentinel is missing from Atuin history")
+
+        for term in TERM_CANDIDATES:
+            check_term_startup(term, environment)
 
     print("ok - PTY history, privacy, and reserved-key interactions")
     return 0
