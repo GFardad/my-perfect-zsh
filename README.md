@@ -522,11 +522,15 @@ published, so the `.asc` signatures are attached next to `.tar.gz`, `.sha256`,
 including a tag republish. The PPA job runs when the release bumped to a new
 version, and also when a tag is supplied to a manual dispatch so a failed
 upload can be retried; a tag push that merely republishes skips PPA to avoid a
-duplicate Launchpad source upload. After each upload the PPA job polls the
-Launchpad API for that series and fails if the source package is not accepted
-within 300 seconds, so a silently rejected series cannot report success. With
-no secrets configured, a release still completes: artifacts stay unsigned, and
-every gated step or job posts a notice and skips.
+duplicate Launchpad source upload. Each series upload reuses one deterministic
+orig tarball (`--mtime` normalized) because Launchpad stores it once per PPA
+across series; a mismatched copy is rejected later by Launchpad. Already
+published series are skipped before `dput`, so retrying a partially failed
+upload is safe. After each upload the PPA job polls the Launchpad API for that
+series and fails if the source package is not accepted within 300 seconds, so
+a silently rejected series cannot report success. With no secrets configured,
+a release still completes: artifacts stay unsigned, and every gated step or
+job posts a notice and skips.
 
 ## Verifying releases
 
