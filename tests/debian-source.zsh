@@ -486,6 +486,10 @@ EOF
     curl_args=$(<"$curl_args_log")
     assert_contains "$curl_args" 'ws.op=getPublishedSources' \
       'verification requests published sources'
+    assert_contains "$curl_args" 'Cache-Control: no-cache' \
+      'verification bypasses cached Launchpad responses'
+    assert_contains "$curl_args" 'Pragma: no-cache' \
+      'verification sends legacy cache bypass'
     assert_contains "$curl_args" 'exact_match=true' \
       'verification matches the source name exactly'
     assert_contains "$curl_args" 'source_name=my-perfect-zsh' \
