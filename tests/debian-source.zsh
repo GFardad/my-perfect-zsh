@@ -49,6 +49,19 @@ assert_contains() {
   fi
 }
 
+assert_no_ubuntu_vendor_warning() {
+  local log="$1"
+  local message="$2"
+  local text=''
+  [[ -f "$log" ]] && text=$(<"$log")
+  if [[ "$text" == *'warning: version number suggests Ubuntu vendor changes'* ||
+    "$text" == *'warning: version number suggests Ubuntu changes'* ]]; then
+    fail "$message"
+  else
+    pass "$message"
+  fi
+}
+
 assert_mode() {
   local file="$1"
   local expected="$2"
@@ -84,11 +97,17 @@ builder="$ROOT/packaging/debian/ppa"
 assert_file "$builder" 'PPA source builder exists'
 version=$("$ROOT/packaging/version" get)
 [[ -n "$version" ]] || fail 'packaging/version prints a version'
-source_version="${version}-1ubuntu1"
+source_version="${version}-1ppa1~noble"
 if dpkg --compare-versions "$source_version" gt "${version}-1"; then
   pass 'PPA source version is newer than the .deb version'
 else
   fail "PPA source version '${source_version}' is newer than the .deb version '${version}-1'"
+fi
+if dpkg --compare-versions "${version}-1ppa1~noble" lt "${version}-1ppa1~resolute" &&
+  dpkg --compare-versions "${version}-1ppa1~resolute" lt "${version}-1ppa1~stonking"; then
+  pass 'per-series PPA versions sort in Ubuntu series order'
+else
+  fail 'per-series PPA versions sort in Ubuntu series order'
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mpz-debian-source.XXXXXX") || exit 1
@@ -97,7 +116,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 # The build must not depend on, or touch, the invoking user's keyring.
 export GNUPGHOME="$tmp/gnupg"
 mkdir -m 700 -- "$GNUPGHOME"
-unset GPG_PRIVATE_KEY GPG_KEY_ID LAUNCHPAD_PPA
+unset GPG_PRIVATE_KEY GPG_KEY_ID LAUNCHPAD_PPA PPA_DISTRIBUTION \
+  PPA_VERIFY_TIMEOUT_SECONDS PPA_VERIFY_INTERVAL_SECONDS
 
 out="$tmp/ppa"
 if PPA_OUTPUT="$out" "$builder" >"$tmp/build.log" 2>&1; then
@@ -106,6 +126,8 @@ else
   fail 'PPA source package builds'
   sed -n '1,20p' "$tmp/build.log" >&2
 fi
+assert_no_ubuntu_vendor_warning "$tmp/build.log" \
+  'PPA source build emits no Ubuntu vendor version warning'
 
 dsc="$out/my-perfect-zsh_${source_version}.dsc"
 orig="$out/my-perfect-zsh_${version}.orig.tar.xz"
@@ -163,32 +185,75 @@ else
 fi
 
 # PPA_DISTRIBUTION selects the Ubuntu series while each build stays isolated.
-resolute_out="$tmp/ppa-resolute"
-if PPA_OUTPUT="$resolute_out" PPA_DISTRIBUTION=resolute \
-  "$builder" >"$tmp/resolute.log" 2>&1; then
-  pass 'PPA source package builds for resolute'
-  resolute_changes="$resolute_out/my-perfect-zsh_${source_version}_source.changes"
-  assert_file "$resolute_changes" 'resolute .changes is written'
-  if [[ -f "$resolute_changes" ]]; then
-    assert_contains "$(<"$resolute_changes")" 'Distribution: resolute' \
-      'PPA upload targets resolute'
-    assert_contains "$(<"$resolute_changes")" "Version: ${source_version}" \
-      'resolute .changes carries the Ubuntu source version'
+for series in resolute stonking; do
+  series_out="$tmp/ppa-$series"
+  series_version="${version}-1ppa1~${series}"
+  if PPA_OUTPUT="$series_out" PPA_DISTRIBUTION="$series" \
+    "$builder" >"$tmp/$series.log" 2>&1; then
+    pass "PPA source package builds for $series"
+    series_changes="$series_out/my-perfect-zsh_${series_version}_source.changes"
+    series_dsc="$series_out/my-perfect-zsh_${series_version}.dsc"
+    assert_file "$series_changes" "$series .changes is written"
+    assert_file "$series_dsc" "$series .dsc is written"
+    if [[ -f "$series_changes" ]]; then
+      assert_contains "$(<"$series_changes")" "Distribution: $series" \
+        "PPA upload targets $series"
+      assert_contains "$(<"$series_changes")" "Version: ${series_version}" \
+        "$series .changes carries the per-series source version"
+    fi
+    if [[ -f "$series_dsc" ]]; then
+      assert_contains "$(<"$series_dsc")" "Version: ${series_version}" \
+        "$series .dsc carries the per-series source version"
+    fi
+  else
+    fail "PPA source package builds for $series"
+    sed -n '1,20p' "$tmp/$series.log" >&2
   fi
-else
-  fail 'PPA source package builds for resolute'
-  sed -n '1,20p' "$tmp/resolute.log" >&2
-fi
+  assert_no_ubuntu_vendor_warning "$tmp/$series.log" \
+    "$series build emits no Ubuntu vendor version warning"
+done
 
 workflow="$ROOT/.github/workflows/release.yml"
 assert_file "$workflow" 'release workflow exists'
 if [[ -f "$workflow" ]]; then
   workflow_text=$(<"$workflow")
-  assert_contains "$workflow_text" 'for series in noble resolute' \
-    'release workflow uploads both noble and resolute'
+  assert_contains "$workflow_text" 'for series in noble resolute stonking' \
+    'release workflow uploads noble, resolute, and stonking'
   assert_contains "$workflow_text" \
     'PPA_OUTPUT="dist/ppa-$series" PPA_DISTRIBUTION="$series"' \
     'release workflow isolates output and series per upload'
+  assert_contains "$workflow_text" 'PPA_VERIFY_TIMEOUT_SECONDS: "300"' \
+    'release workflow enables Launchpad acceptance verification'
+  assert_contains "$workflow_text" 'PPA_VERIFY_INTERVAL_SECONDS: "10"' \
+    'release workflow sets the verification poll interval'
+  assert_contains "$workflow_text" 'timeout-minutes: 25' \
+    'release workflow allows 25 minutes for PPA verification'
+fi
+
+# Invalid configuration fails before building or uploading.
+if PPA_OUTPUT="$tmp/ppa-invalid-series" PPA_DISTRIBUTION='Noble!' \
+  "$builder" >"$tmp/invalid-series.log" 2>&1; then
+  fail 'invalid PPA_DISTRIBUTION is rejected'
+else
+  pass 'invalid PPA_DISTRIBUTION is rejected'
+  assert_contains "$(<"$tmp/invalid-series.log")" 'PPA_DISTRIBUTION' \
+    'invalid series failure names PPA_DISTRIBUTION'
+fi
+if PPA_OUTPUT="$tmp/ppa-invalid-timeout" PPA_VERIFY_TIMEOUT_SECONDS=soon \
+  "$builder" >"$tmp/invalid-timeout.log" 2>&1; then
+  fail 'non-integer PPA_VERIFY_TIMEOUT_SECONDS is rejected'
+else
+  pass 'non-integer PPA_VERIFY_TIMEOUT_SECONDS is rejected'
+  assert_contains "$(<"$tmp/invalid-timeout.log")" 'PPA_VERIFY_TIMEOUT_SECONDS' \
+    'invalid timeout failure names PPA_VERIFY_TIMEOUT_SECONDS'
+fi
+if PPA_OUTPUT="$tmp/ppa-invalid-interval" PPA_VERIFY_INTERVAL_SECONDS=fast \
+  "$builder" >"$tmp/invalid-interval.log" 2>&1; then
+  fail 'non-integer PPA_VERIFY_INTERVAL_SECONDS is rejected'
+else
+  pass 'non-integer PPA_VERIFY_INTERVAL_SECONDS is rejected'
+  assert_contains "$(<"$tmp/invalid-interval.log")" 'PPA_VERIFY_INTERVAL_SECONDS' \
+    'invalid interval failure names PPA_VERIFY_INTERVAL_SECONDS'
 fi
 
 # Build the actual binary package when the host has debhelper; this catches
@@ -271,6 +336,8 @@ if command -v gpg >/dev/null 2>&1; then
       fail 'signed PPA source package builds'
       sed -n '1,20p' "$tmp/signed.log" >&2
     fi
+    assert_no_ubuntu_vendor_warning "$tmp/signed.log" \
+      'signed PPA source build emits no Ubuntu vendor version warning'
   else
     pass 'signed PPA source package skipped (gpg key generation failed)'
   fi
@@ -348,6 +415,137 @@ else
     sed -n '1,10p' "$tmp/upload.err" >&2
   fi
   assert_contains "$(<"$tmp/upload.err")" 'dput' 'upload failure names dput'
+fi
+
+# Launchpad acceptance verification: success, timeout, and missing curl.
+if [[ -f "${key_file:-}" && -d "${import_home:-}" ]]; then
+  verify_shim="$tmp/verify-shim"
+  mkdir -p -- "$verify_shim"
+  cat >"$verify_shim/dput" <<'EOF'
+#!/usr/bin/env bash
+printf 'uploaded\n' >>"${VERIFY_DPUT_LOG:?}"
+exit 0
+EOF
+  cat >"$verify_shim/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"${CURL_ARGS_LOG:?}"
+if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
+  printf 'present\n' >"${CURL_ENV_LOG:?}"
+else
+  printf 'absent\n' >"${CURL_ENV_LOG:?}"
+fi
+case "${CURL_MODE:-accept}" in
+  accept)
+    printf '{"entries": [{"source_package_version": "%s"}]}\n' \
+      "${CURL_VERSION:?}"
+    ;;
+  reject)
+    printf '{"entries": []}\n'
+    ;;
+  *)
+    printf 'curl: simulated request failure\n' >&2
+    exit 22
+    ;;
+esac
+EOF
+  chmod 755 -- "$verify_shim/dput" "$verify_shim/curl"
+
+  verify_out="$tmp/ppa-verify-ok"
+  curl_args_log="$tmp/verify-curl-args"
+  curl_env_log="$tmp/verify-curl-env"
+  verify_dput_log="$tmp/verify-dput"
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$verify_shim:$PATH" \
+    CURL_ARGS_LOG="$curl_args_log" CURL_ENV_LOG="$curl_env_log" \
+    CURL_MODE=accept CURL_VERSION="$source_version" \
+    VERIFY_DPUT_LOG="$verify_dput_log" \
+    LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=noble \
+    PPA_VERIFY_TIMEOUT_SECONDS=1 PPA_VERIFY_INTERVAL_SECONDS=0 \
+    PPA_OUTPUT="$verify_out" \
+    "$builder" >"$tmp/verify-ok.out" 2>"$tmp/verify-ok.log"; then
+    pass 'PPA verification accepts a published source'
+    assert_file "$verify_dput_log" 'PPA upload precedes acceptance verification'
+    assert_eq 'absent' "$(<"$curl_env_log")" \
+      'PPA verification does not expose GPG_PRIVATE_KEY to curl'
+    curl_args=$(<"$curl_args_log")
+    assert_contains "$curl_args" 'ws.op=getPublishedSources' \
+      'verification requests published sources'
+    assert_contains "$curl_args" 'exact_match=true' \
+      'verification matches the source name exactly'
+    assert_contains "$curl_args" 'source_name=my-perfect-zsh' \
+      'verification filters by source package'
+    assert_contains "$curl_args" 'distro_series=/ubuntu/noble' \
+      'verification filters by Ubuntu series'
+    assert_contains "$curl_args" \
+      'https://api.launchpad.net/1.0/~mpz/+archive/ubuntu/ppa' \
+      'verification queries the parsed Launchpad archive API'
+    assert_contains "$(<"$tmp/verify-ok.log")" \
+      "Launchpad accepted my-perfect-zsh ${source_version} in noble" \
+      'verification reports Launchpad acceptance'
+  else
+    fail 'PPA verification accepts a published source'
+    sed -n '1,20p' "$tmp/verify-ok.log" >&2
+  fi
+
+  timeout_out="$tmp/ppa-verify-timeout"
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$verify_shim:$PATH" \
+    CURL_ARGS_LOG="$tmp/verify-timeout-args" \
+    CURL_ENV_LOG="$tmp/verify-timeout-env" \
+    CURL_MODE=reject CURL_VERSION="$source_version" \
+    VERIFY_DPUT_LOG="$tmp/verify-timeout-dput" \
+    LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=noble \
+    PPA_VERIFY_TIMEOUT_SECONDS=1 PPA_VERIFY_INTERVAL_SECONDS=0 \
+    PPA_OUTPUT="$timeout_out" \
+    "$builder" >"$tmp/verify-timeout.out" 2>"$tmp/verify-timeout.log"; then
+    fail 'Launchpad verification times out without acceptance'
+  else
+    pass 'Launchpad verification times out without acceptance'
+    timeout_log=$(<"$tmp/verify-timeout.log")
+    assert_contains "$timeout_log" 'timeout' \
+      'timeout failure identifies itself as a timeout'
+    assert_contains "$timeout_log" 'timed out after 1s' \
+      'timeout failure names the timeout'
+    assert_contains "$timeout_log" 'noble' \
+      'timeout failure names the series'
+    assert_contains "$timeout_log" "$source_version" \
+      'timeout failure names the source version'
+    assert_contains "$timeout_log" \
+      'https://api.launchpad.net/1.0/~mpz/+archive/ubuntu/ppa' \
+      'timeout failure names the API URL'
+  fi
+
+  nocurl_shim="$tmp/path-no-curl"
+  mkdir -p -- "$nocurl_shim"
+  for dir in ${(s.:.)PATH}; do
+    [[ -d "$dir" ]] || continue
+    ln -sf -t "$nocurl_shim" "$dir"/*(N.) 2>/dev/null
+  done
+  rm -f -- "$nocurl_shim/curl"
+  cat >"$nocurl_shim/dput" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod 755 -- "$nocurl_shim/dput"
+  for tool in awk sha256sum dirname basename date mktemp head cut \
+    dpkg-source dpkg-genchanges dpkg-parsechangelog dpkg-gencontrol dpkg-deb tar gzip xz unxz \
+    perl bash env gpg grep sed install chmod mv cat rm mkdir cp sleep; do
+    tool_path=$(command -v "$tool") || continue
+    ln -sf -- "$tool_path" "$nocurl_shim/$tool"
+  done
+  if GNUPGHOME="$import_home" GPG_PRIVATE_KEY="$(<"$key_file")" GPG_KEY_ID='' \
+    PATH="$nocurl_shim" LAUNCHPAD_PPA='ppa:mpz/ppa' PPA_DISTRIBUTION=noble \
+    PPA_VERIFY_TIMEOUT_SECONDS=1 PPA_VERIFY_INTERVAL_SECONDS=0 \
+    PPA_OUTPUT="$tmp/ppa-verify-nocurl" \
+    "$builder" >"$tmp/verify-nocurl.out" 2>"$tmp/verify-nocurl.log"; then
+    fail 'PPA verification without curl fails'
+  else
+    pass 'PPA verification without curl fails'
+    assert_contains "$(<"$tmp/verify-nocurl.log")" 'curl' \
+      'missing-curl failure names curl'
+  fi
+else
+  pass 'PPA verification tests skipped (gpg signing key unavailable)'
 fi
 
 print -r -- "debian-source: ${PASSED} passed, ${FAILED} failed"

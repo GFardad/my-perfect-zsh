@@ -26,8 +26,10 @@
 # Clipboard backend precedence (probed lazily on first use, cached in memory):
 #   1. Wayland: wl-copy / wl-paste (when WAYLAND_DISPLAY is set)
 #   2. X11 / XWayland: xclip (when DISPLAY is set)
-#   3. OSC 52 terminal escape (copy-only fallback; works over SSH)
-#   4. Quiet no-op (zle beep, buffer untouched)
+#   3. WSL2: clip.exe for copy and powershell.exe (then pwsh.exe) for paste
+#      (only when both commands are available)
+#   4. OSC 52 terminal escape (copy-only fallback; works over SSH)
+#   5. Quiet no-op (zle beep, buffer untouched)
 #
 # Why Ctrl+Shift+C and Ctrl+Shift+V are not bound by default:
 # Many terminal emulators intercept Ctrl+Shift+C / Ctrl+Shift+V (and
@@ -60,6 +62,8 @@
 #   # typeset -g MPZ_CLIPBOARD_WL_COPY=/usr/bin/wl-copy
 #   # typeset -g MPZ_CLIPBOARD_WL_PASTE=/usr/bin/wl-paste
 #   # typeset -g MPZ_CLIPBOARD_XCLIP=/usr/bin/xclip
+#   # typeset -g MPZ_CLIPBOARD_WSL_COPY=/mnt/c/Windows/System32/clip.exe
+#   # typeset -g MPZ_CLIPBOARD_WSL_PASTE=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 #   # typeset -g MPZ_CLIPBOARD_TTY=/dev/tty
 
 typeset -g MPZ_WORD_MOTION=1

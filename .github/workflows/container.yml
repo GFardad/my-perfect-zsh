@@ -58,6 +58,8 @@ jobs:
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.tags.outputs.tags }}
+          provenance: true
+          sbom: true
           labels: |
             org.opencontainers.image.source=https://github.com/GFardad/my-perfect-zsh
             org.opencontainers.image.description=Fast, private, reversible Linux-first Zsh configuration demo

@@ -148,6 +148,22 @@ path_is_owned_tree() {
   return 0
 }
 
+# True when dest is a strict descendant of tree after resolving `..` and any
+# existing symlinked parent, so a declared tree entry cannot traverse out into
+# a sibling path. The leaf itself is not followed: restore replaces the leaf
+# in place, so a symlink there is still an entry inside the tree.
+path_strictly_under() {
+  local dest="${1:-}" tree="${2:-}" base parent resolved_parent resolved_tree
+  [[ -n "$dest" && -n "$tree" ]] || return 1
+  [[ "$dest" == "$tree"/* && "$dest" != "$tree" && "$dest" != "$tree/" ]] || return 1
+  base="${dest:t}"
+  [[ -n "$base" && "$base" != '.' && "$base" != '..' && "$base" != '/' ]] || return 1
+  parent="${dest:h}"
+  resolved_parent=$(realpath -m -- "$parent" 2>/dev/null) || return 1
+  resolved_tree=$(realpath -m -- "$tree" 2>/dev/null) || return 1
+  [[ "$resolved_parent" == "$resolved_tree" || "$resolved_parent" == "$resolved_tree"/* ]]
+}
+
 # --- Snapshot store --------------------------------------------------------
 # A snapshot is a directory holding one manifest and a files/ tree that mirrors
 # the captured destinations. The manifest is TSV: a meta header, one line per
@@ -202,6 +218,15 @@ snapshot_trees() {
     print -r -- "atuin-db|${XDG_DATA_HOME:-$HOME/.local/share}/atuin"
   fi
   return 0
+}
+
+# Every tree destination a manifest is allowed to declare, independent of
+# whether this invocation captures the Atuin database: a point made with
+# --with-atuin-db (or an older point) must still restore without that flag.
+known_snapshot_trees() {
+  print -r -- "atuin-config|${XDG_CONFIG_HOME:-$HOME/.config}/atuin"
+  print -r -- "local|$CONFIG_DIR"
+  print -r -- "atuin-db|${XDG_DATA_HOME:-$HOME/.local/share}/atuin"
 }
 
 new_snapshot_id() {
@@ -521,6 +546,9 @@ cmd_restore_show() {
     done < <(snapshot_special_entries "$dir")
   fi
   local tree_rel tree_dest file_count
+  local keep_rel keep_dest keep_sum keep_target keep_type keep_mode found
+  local -a prune_targets=()
+  local -A keep=()
   printf '\nprunes (captured entries are kept; files created after this point are removed):\n'
   while IFS=$'\t' read -r tree_rel tree_dest; do
     IFS=$'\t' read -r file_count link_count special_count < <(awk -F'\t' -v r="$tree_rel/" '
@@ -533,6 +561,53 @@ cmd_restore_show() {
     ' "$dir/manifest")
     printf '  %s (captured: %d files, %d symlinks, %d special entries)\n' \
       "$tree_dest" "$file_count" "$link_count" "$special_count"
+    # Mirror restore's prune preconditions: a missing, non-directory, or
+    # symlinked tree root is skipped and never followed.
+    if [[ -L "$tree_dest" ]]; then
+      printf '    prune skipped: destination is a symlink, not a real directory\n'
+      continue
+    fi
+    if [[ ! -e "$tree_dest" ]]; then
+      printf '    prune skipped: destination does not exist\n'
+      continue
+    fi
+    if [[ ! -d "$tree_dest" ]]; then
+      printf '    prune skipped: destination is not a directory\n'
+      continue
+    fi
+    if ! path_is_owned_tree "$tree_dest"; then
+      printf '    prune skipped: destination is outside the managed roots\n'
+      continue
+    fi
+    keep=()
+    while IFS=$'\t' read -r keep_rel keep_dest keep_mode keep_sum; do
+      if [[ "$keep_dest" == "$tree_dest"/* ]]; then
+        keep[$keep_dest]=1
+      fi
+    done < <(snapshot_file_entries "$dir")
+    while IFS=$'\t' read -r keep_rel keep_dest keep_target; do
+      if [[ "$keep_dest" == "$tree_dest"/* ]]; then
+        keep[$keep_dest]=1
+      fi
+    done < <(snapshot_symlink_entries "$dir")
+    while IFS=$'\t' read -r keep_rel keep_dest keep_type keep_mode; do
+      if [[ "$keep_dest" == "$tree_dest"/* ]]; then
+        keep[$keep_dest]=1
+      fi
+    done < <(snapshot_special_entries "$dir")
+    prune_targets=()
+    while IFS= read -r -d '' found; do
+      if [[ -z "${keep[$found]:-}" ]]; then
+        prune_targets+=("$found")
+      fi
+    done < <(find -P "$tree_dest" -mindepth 1 ! -type d -print0 | sort -z)
+    if (( ${#prune_targets} )); then
+      for found in "${prune_targets[@]}"; do
+        printf '    %s\n' "$found"
+      done
+    else
+      printf '    nothing extra to prune\n'
+    fi
   done < <(snapshot_tree_entries "$dir")
   printf '\n%s: restore %s applies it (after snapshotting the current state)\n' "$PROGRAM" "$dir:t"
 }
@@ -569,16 +644,63 @@ manifest_rel_is_safe() {
   return 0
 }
 
+# True when a destination is a strict descendant of one of the declared trees.
+dest_in_allowed_trees() {
+  local dest="$1" tree
+  shift
+  for tree in "$@"; do
+    if path_strictly_under "$dest" "$tree"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # The snapshot store is untrusted input: validate the whole manifest before the
 # pre-restore snapshot or any live write, and fail closed on the first defect.
+# Tree destinations are restricted to the known snapshot trees, file rows to
+# the exact startup/history paths or a declared tree, and symlink/special rows
+# to a declared tree.
 preflight_snapshot() {
-  local dir="$1" rel dest mode sum actual stored special_type
-  local tree_rel tree_dest
+  local dir="$1" rel dest mode sum actual stored target special_type
+  local tree_rel tree_dest known_rel known_dest allowed
+  local -a allowed_trees=()
+  local -a snapshot_dests=()
   [[ -r "$dir/manifest" ]] || die "cannot read the snapshot manifest for ${dir:t}"
+
+  # Validate tree rows first and collect the destinations they declare.
+  while IFS=$'\t' read -r tree_rel tree_dest; do
+    manifest_rel_is_safe "$tree_rel" || die "snapshot ${dir:t} has an unsafe tree name '$tree_rel'"
+    [[ -n "$tree_dest" && "$tree_dest" == /* ]] || die "snapshot ${dir:t} has an invalid tree destination '$tree_dest'"
+    allowed=0
+    while IFS='|' read -r known_rel known_dest; do
+      if [[ "$tree_rel" == "$known_rel" && "$tree_dest" == "$known_dest" ]]; then
+        allowed=1
+      fi
+    done < <(known_snapshot_trees)
+    (( allowed )) || die "snapshot ${dir:t} declares an unsupported tree '$tree_rel' -> '$tree_dest'"
+    path_is_owned_tree "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
+    allowed_trees+=("$tree_dest")
+  done < <(snapshot_tree_entries "$dir")
+
+  while IFS='|' read -r known_dest known_rel; do
+    snapshot_dests+=("$known_dest")
+  done < <(snapshot_files)
 
   while IFS=$'\t' read -r rel dest mode sum; do
     manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe file name '$rel'"
     path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    allowed=0
+    for known_dest in "${snapshot_dests[@]}"; do
+      if [[ "$dest" == "$known_dest" ]]; then
+        allowed=1
+        break
+      fi
+    done
+    if (( ! allowed )) && dest_in_allowed_trees "$dest" "${allowed_trees[@]}"; then
+      allowed=1
+    fi
+    (( allowed )) || die "snapshot ${dir:t} has a file destination outside the allowed snapshot paths: $dest"
     stored="$dir/files/$rel"
     [[ -f "$stored" && -r "$stored" ]] || die "snapshot ${dir:t} is missing readable content for '$rel'"
     if ! actual=$(sha256sum < "$stored"); then
@@ -592,19 +714,17 @@ preflight_snapshot() {
   while IFS=$'\t' read -r rel dest target; do
     manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe symlink name '$rel'"
     path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    dest_in_allowed_trees "$dest" "${allowed_trees[@]}" || die "snapshot ${dir:t} has a symlink destination outside the declared trees: $dest"
     [[ -n "$target" ]] || die "snapshot ${dir:t} has an empty symlink target for '$rel'"
   done < <(snapshot_symlink_entries "$dir")
 
   while IFS=$'\t' read -r rel dest special_type mode; do
     manifest_rel_is_safe "$rel" || die "snapshot ${dir:t} has an unsafe special name '$rel'"
     path_is_owned "$dest" || die "refusing to write outside the managed roots: $dest"
+    dest_in_allowed_trees "$dest" "${allowed_trees[@]}" || die "snapshot ${dir:t} has a special destination outside the declared trees: $dest"
     [[ "$special_type" == [psbc] ]] || die "snapshot ${dir:t} has an invalid special type '$special_type' for '$rel'"
     [[ "$mode" == [0-7][0-7][0-7] || "$mode" == [0-7][0-7][0-7][0-7] ]] || die "snapshot ${dir:t} has an invalid mode '$mode' for '$rel'"
   done < <(snapshot_special_entries "$dir")
-
-  while IFS=$'\t' read -r tree_rel tree_dest; do
-    path_is_owned_tree "$tree_dest" || die "refusing to prune outside the managed roots: $tree_dest"
-  done < <(snapshot_tree_entries "$dir")
   return 0
 }
 

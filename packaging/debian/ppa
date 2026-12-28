@@ -11,13 +11,19 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 OUTPUT=${PPA_OUTPUT:-$ROOT/dist/ppa}
 PPA=${LAUNCHPAD_PPA:-}
 KEY_ID=${GPG_KEY_ID:-}
+unset PRIVATE_KEY
 PRIVATE_KEY=${GPG_PRIVATE_KEY:-}
+# Never export the signing secret to build, signing, upload, or verification
+# child processes; keep it only in this shell until the key is imported.
+unset GPG_PRIVATE_KEY
 
 PACKAGE='my-perfect-zsh'
 MAINTAINER='Fardad Hamvar <fardad.hamvar.dev@gmail.com>'
 UPSTREAM='https://github.com/GFardad/my-perfect-zsh'
 PROJECT_URL='https://gfardad.github.io/my-perfect-zsh/'
 PPA_DISTRIBUTION=${PPA_DISTRIBUTION:-noble}
+PPA_VERIFY_TIMEOUT_SECONDS=${PPA_VERIFY_TIMEOUT_SECONDS:-0}
+PPA_VERIFY_INTERVAL_SECONDS=${PPA_VERIFY_INTERVAL_SECONDS:-10}
 
 die() {
   printf 'debian/ppa: %s\n' "$*" >&2
@@ -29,14 +35,17 @@ usage() {
 Usage: packaging/debian/ppa
 
 Build a 3.0 (quilt) Debian source package in ${PPA_OUTPUT:-dist/ppa}.
-The source version is <version>-1ubuntu1 and ships an upstream orig tarball.
+The source version is <version>-1ppa1~<series> and ships an upstream orig tarball.
 
 Environment:
-  PPA_OUTPUT        output directory (default: dist/ppa in the repository)
-  PPA_DISTRIBUTION  Ubuntu series in debian/changelog (default: noble)
-  GPG_PRIVATE_KEY   armored secret key imported into the current GNUPGHOME
-  GPG_KEY_ID        key used for signing (default: the available secret key)
-  LAUNCHPAD_PPA     dput target; uploads the signed .changes when set
+  PPA_OUTPUT                    output directory (default: dist/ppa in the repository)
+  PPA_DISTRIBUTION              Ubuntu series in debian/changelog (default: noble)
+  GPG_PRIVATE_KEY               armored secret key imported into the current GNUPGHOME
+  GPG_KEY_ID                    key used for signing (default: the available secret key)
+  LAUNCHPAD_PPA                 dput target (ppa:<owner>/<archive>); uploads when set
+  PPA_VERIFY_TIMEOUT_SECONDS    seconds to await Launchpad acceptance (default: 0,
+                                disabled)
+  PPA_VERIFY_INTERVAL_SECONDS   verification poll interval in seconds (default: 10)
 EOF
 }
 
@@ -51,13 +60,22 @@ case "${1:-}" in
     ;;
 esac
 
+[[ "$PPA_DISTRIBUTION" =~ ^[a-z0-9]+$ ]] ||
+  die "PPA_DISTRIBUTION must be lowercase alphanumerics (got: $PPA_DISTRIBUTION)"
+[[ "$PPA_VERIFY_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] ||
+  die "PPA_VERIFY_TIMEOUT_SECONDS must be a non-negative integer (got: $PPA_VERIFY_TIMEOUT_SECONDS)"
+[[ "$PPA_VERIFY_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] ||
+  die "PPA_VERIFY_INTERVAL_SECONDS must be a non-negative integer (got: $PPA_VERIFY_INTERVAL_SECONDS)"
+verify_timeout=$((10#$PPA_VERIFY_TIMEOUT_SECONDS))
+verify_interval=$((10#$PPA_VERIFY_INTERVAL_SECONDS))
+
 command -v dpkg-source >/dev/null 2>&1 || die 'dpkg-source is not installed'
 command -v dpkg-genchanges >/dev/null 2>&1 ||
   die 'dpkg-genchanges is not installed'
 
 version=$("$ROOT/packaging/version" get) || die 'cannot read the version'
 [[ -n "$version" ]] || die 'the version is empty'
-source_version="${version}-1ubuntu1"
+source_version="${version}-1ppa1~${PPA_DISTRIBUTION}"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/my-perfect-zsh-ppa.XXXXXX") ||
   die 'cannot create a temporary directory'
@@ -214,8 +232,46 @@ if [[ -n "$PPA" ]]; then
   if ! grep -q '^-----BEGIN PGP SIGNED MESSAGE-----' "$changes"; then
     die "LAUNCHPAD_PPA is set but $changes_name is not signed; set GPG_PRIVATE_KEY or GPG_KEY_ID"
   fi
+  if ((verify_timeout > 0)); then
+    if [[ ! "$PPA" =~ ^ppa:([^/]+)/([^/]+)$ ]]; then
+      die "LAUNCHPAD_PPA must look like ppa:<owner>/<archive> for Launchpad verification (got: $PPA)"
+    fi
+    ppa_owner=${BASH_REMATCH[1]}
+    ppa_archive=${BASH_REMATCH[2]}
+    command -v curl >/dev/null 2>&1 ||
+      die 'PPA_VERIFY_TIMEOUT_SECONDS is enabled but curl is not installed'
+    api_url="https://api.launchpad.net/1.0/~${ppa_owner}/+archive/ubuntu/${ppa_archive}"
+  fi
   dput "$PPA" "$OUTPUT/$changes_name" ||
     die "dput failed to upload to $PPA"
+  if ((verify_timeout > 0)); then
+    SECONDS=0
+    while :; do
+      if response=$(curl --silent --show-error --fail --get \
+        --data-urlencode 'ws.op=getPublishedSources' \
+        --data-urlencode 'exact_match=true' \
+        --data-urlencode "source_name=$PACKAGE" \
+        --data-urlencode "distro_series=/ubuntu/$PPA_DISTRIBUTION" \
+        "$api_url"); then
+        if [[ "$response" == *"\"source_package_version\": \"$source_version\""* ]]; then
+          printf 'debian/ppa: Launchpad accepted %s %s in %s\n' \
+            "$PACKAGE" "$source_version" "$PPA_DISTRIBUTION" >&2
+          break
+        fi
+      fi
+      if ((SECONDS >= verify_timeout)); then
+        die "Launchpad verification timeout: timed out after ${verify_timeout}s waiting for $PACKAGE $source_version in $PPA_DISTRIBUTION (API: $api_url)"
+      fi
+      remaining=$((verify_timeout - SECONDS))
+      if ((verify_interval > 0 && verify_interval < remaining)); then
+        sleep "$verify_interval"
+      elif ((verify_interval > 0)); then
+        sleep "$remaining"
+      else
+        sleep 0
+      fi
+    done
+  fi
 else
   printf 'debian/ppa: LAUNCHPAD_PPA is not set; skipping upload\n' >&2
 fi

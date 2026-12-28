@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG BASE=debian:trixie-slim
+ARG BASE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive \
