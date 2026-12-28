@@ -24,6 +24,8 @@ PROJECT_URL='https://gfardad.github.io/my-perfect-zsh/'
 PPA_DISTRIBUTION=${PPA_DISTRIBUTION:-noble}
 PPA_VERIFY_TIMEOUT_SECONDS=${PPA_VERIFY_TIMEOUT_SECONDS:-0}
 PPA_VERIFY_INTERVAL_SECONDS=${PPA_VERIFY_INTERVAL_SECONDS:-10}
+PPA_UPLOAD_ATTEMPTS=${PPA_UPLOAD_ATTEMPTS:-3}
+PPA_UPLOAD_RETRY_DELAY_SECONDS=${PPA_UPLOAD_RETRY_DELAY_SECONDS:-10}
 
 die() {
   printf 'debian/ppa: %s\n' "$*" >&2
@@ -46,6 +48,8 @@ Environment:
   PPA_VERIFY_TIMEOUT_SECONDS    seconds to await Launchpad acceptance (default: 0,
                                 disabled)
   PPA_VERIFY_INTERVAL_SECONDS   verification poll interval in seconds (default: 10)
+  PPA_UPLOAD_ATTEMPTS           dput attempts on upload errors (default: 3)
+  PPA_UPLOAD_RETRY_DELAY_SECONDS seconds between dput attempts (default: 10)
 EOF
 }
 
@@ -66,8 +70,14 @@ esac
   die "PPA_VERIFY_TIMEOUT_SECONDS must be a non-negative integer (got: $PPA_VERIFY_TIMEOUT_SECONDS)"
 [[ "$PPA_VERIFY_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] ||
   die "PPA_VERIFY_INTERVAL_SECONDS must be a non-negative integer (got: $PPA_VERIFY_INTERVAL_SECONDS)"
+[[ "$PPA_UPLOAD_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] ||
+  die "PPA_UPLOAD_ATTEMPTS must be a positive integer (got: $PPA_UPLOAD_ATTEMPTS)"
+[[ "$PPA_UPLOAD_RETRY_DELAY_SECONDS" =~ ^[0-9]+$ ]] ||
+  die "PPA_UPLOAD_RETRY_DELAY_SECONDS must be a non-negative integer (got: $PPA_UPLOAD_RETRY_DELAY_SECONDS)"
 verify_timeout=$((10#$PPA_VERIFY_TIMEOUT_SECONDS))
 verify_interval=$((10#$PPA_VERIFY_INTERVAL_SECONDS))
+upload_attempts=$((10#$PPA_UPLOAD_ATTEMPTS))
+upload_retry_delay=$((10#$PPA_UPLOAD_RETRY_DELAY_SECONDS))
 
 command -v dpkg-source >/dev/null 2>&1 || die 'dpkg-source is not installed'
 command -v dpkg-genchanges >/dev/null 2>&1 ||
@@ -260,8 +270,38 @@ if [[ -n "$PPA" ]]; then
     printf 'debian/ppa: Launchpad already publishes %s %s in %s; skipping upload\n' \
       "$PACKAGE" "$source_version" "$PPA_DISTRIBUTION" >&2
   else
-    dput "$PPA" "$OUTPUT/$changes_name" ||
-      die "dput failed to upload to $PPA"
+    upload_attempt=1
+    upload_ok=0
+    while ((upload_attempt <= upload_attempts)); do
+      if ((upload_attempt == 1)); then
+        if dput "$PPA" "$OUTPUT/$changes_name"; then
+          upload_ok=1
+          break
+        fi
+      else
+        if dput -f "$PPA" "$OUTPUT/$changes_name"; then
+          upload_ok=1
+          break
+        fi
+      fi
+      if ((verify_timeout > 0)) && source_published; then
+        upload_ok=1
+        break
+      fi
+      if ((upload_attempt >= upload_attempts)); then
+        break
+      fi
+      printf 'debian/ppa: dput attempt %d/%d failed for %s; retrying in %ds\n' \
+        "$upload_attempt" "$upload_attempts" "$PPA_DISTRIBUTION" \
+        "$upload_retry_delay" >&2
+      if ((upload_retry_delay > 0)); then
+        sleep "$upload_retry_delay"
+      fi
+      upload_attempt=$((upload_attempt + 1))
+    done
+    if ((!upload_ok)); then
+      die "dput failed to upload to $PPA after ${upload_attempts} attempts"
+    fi
     if ((verify_timeout > 0)); then
       SECONDS=0
       while :; do

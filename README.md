@@ -529,8 +529,11 @@ published series are skipped before `dput`, so retrying a partially failed
 upload is safe. After each upload the PPA job polls the uncached Launchpad
 API for that series and fails if the source package is not accepted within 300
 seconds, so a cached empty response or a silently rejected series cannot report
-success. With no secrets configured, a release still completes: artifacts stay
-unsigned, and every gated step or job posts a notice and skips.
+success. Transient Launchpad FTP errors are retried up to three times, 10
+seconds apart, with `dput -f` on retries; a skipped or already accepted upload
+is handled by the same retry path. With no secrets configured, a release still
+completes: artifacts stay unsigned, and every gated step or job posts a notice
+and skips.
 
 ## Verifying releases
 
